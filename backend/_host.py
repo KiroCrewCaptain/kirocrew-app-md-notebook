@@ -29,6 +29,7 @@ HOST_NAMES: dict[str, tuple[str, ...]] = {
     "kiro_crew.config.paths": ("config_dir",),
     "kiro_crew.constants": ("WINDOWS_DEVICE_STEMS",),
     "kiro_crew.git_config_hooks": ("ConfigHookScanError", "config_hook_disable_args"),
+    "kiro_crew.git_tmp_packs": ("reap_stale_tmp_packs",),
     "kiro_crew.git_worktree_scope": ("worktree_probe_failure_is_empty_scope",),
     "kiro_crew.hooks": ("FileTooLargeError", "is_sensitive_path", "safe_read_file_bytes"),
     "kiro_crew.loop_lock": ("LoopBoundLock",),
@@ -81,6 +82,7 @@ atomic_write = _module("kiro_crew.atomic_write")
 config_paths = _module("kiro_crew.config.paths")
 constants = _module("kiro_crew.constants")
 git_config_hooks = _module("kiro_crew.git_config_hooks")
+git_tmp_packs = _module("kiro_crew.git_tmp_packs")
 git_worktree_scope = _module("kiro_crew.git_worktree_scope")
 hooks = _module("kiro_crew.hooks")
 loop_lock = _module("kiro_crew.loop_lock")

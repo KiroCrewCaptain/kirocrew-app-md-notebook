@@ -87,6 +87,7 @@ pins that, and that the gateway's launch serves `/health`.
 | `kiro_crew.security` | `redact`, `redact_local_paths`, `path_contains_sensitive` | Error text redaction, and the credential fence on attach and clone paths |
 | `kiro_crew.hooks` | `is_sensitive_path`, `safe_read_file_bytes`, `FileTooLargeError` | The credential fence on every note path, and the link-safe read |
 | `kiro_crew.git_config_hooks` | `config_hook_disable_args`, `ConfigHookScanError` | Neutralizes repo-defined git hooks, filters and helpers on every git call |
+| `kiro_crew.git_tmp_packs` | `reap_stale_tmp_packs` | Removes the orphaned `tmp_pack_*` a timed-out vault fetch leaves behind |
 | `kiro_crew.git_worktree_scope` | `worktree_probe_failure_is_empty_scope` | Reads a failed worktree probe the way the host does |
 | `kiro_crew.atomic_write` | `replace_with_retry`, `rename_with_retry`, `refuse_linked_parent` | Note and state publishes, with the Windows sharing-violation retry and the planted-link refusal |
 | `kiro_crew.platform_compat` | `IS_POSIX`, `IS_WINDOWS`, `CREATE_NEW_PROCESS_GROUP`, `kill_and_reap`, `is_link_or_junction`, `restrict_to_owner`, `rmtree_force` | The host's cross-platform process, link and permission helpers |
