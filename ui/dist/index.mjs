@@ -15795,14 +15795,17 @@ function InlineLink({ children, onClick, title }) {
 	});
 }
 /** Track-and-knob switch, shared by the sync and knowledge toggles. */
-function Switch({ on, onChange, label, disabled }) {
+function Switch({ on, onChange, label, busy }) {
 	return /* @__PURE__ */ jsx("button", {
 		type: "button",
 		role: "switch",
 		"aria-checked": Boolean(on),
 		"aria-label": label,
-		disabled,
-		onClick: () => onChange(!on),
+		"aria-disabled": busy || void 0,
+		"aria-busy": busy || void 0,
+		onClick: () => {
+			if (!busy) onChange(!on);
+		},
 		style: {
 			flexShrink: 0,
 			width: "34px",
@@ -15810,8 +15813,8 @@ function Switch({ on, onChange, label, disabled }) {
 			borderRadius: "9999px",
 			border: "none",
 			padding: "2px",
-			cursor: disabled ? "default" : "pointer",
-			opacity: disabled ? .5 : 1,
+			cursor: busy ? "default" : "pointer",
+			opacity: busy ? .5 : 1,
 			background: on ? ACCENT : "var(--border)",
 			display: "flex",
 			justifyContent: on ? "flex-end" : "flex-start",
@@ -15847,7 +15850,7 @@ var label = {
 	display: "block",
 	marginTop: "12px"
 };
-function ConnectVault({ onConnected, onCancel }) {
+function ConnectVault({ onConnected, onCancel, focusTitle }) {
 	const [mode, setMode] = useState("clone");
 	const [url, setUrl] = useState("");
 	const [folder, setFolder] = useState("");
@@ -15859,6 +15862,11 @@ function ConnectVault({ onConnected, onCancel }) {
 	const [picking, setPicking] = useState(false);
 	const [error, setError] = useState(null);
 	const attaching = mode === "attach";
+	const titleRef = useRef(null);
+	useEffect(() => {
+		const active = document.activeElement;
+		if (focusTitle && (!active || active === document.body)) titleRef.current?.focus();
+	}, [focusTitle]);
 	const segment = (active) => ({
 		flex: 1,
 		padding: "6px 10px",
@@ -15935,9 +15943,12 @@ function ConnectVault({ onConnected, onCancel }) {
 			},
 			children: [
 				/* @__PURE__ */ jsx("div", {
+					ref: titleRef,
+					tabIndex: -1,
 					style: {
 						fontSize: "18px",
-						fontWeight: 600
+						fontWeight: 600,
+						outline: "none"
 					},
 					children: i18nT("apps.mdNotebook.connect.title")
 				}),
@@ -16002,8 +16013,11 @@ function ConnectVault({ onConnected, onCancel }) {
 							placeholder: i18nT("apps.mdNotebook.connect.localFolderPlaceholder")
 						}), /* @__PURE__ */ jsxs("button", {
 							type: "button",
-							disabled: picking,
-							onClick: choose,
+							"aria-disabled": picking || void 0,
+							"aria-busy": picking || void 0,
+							onClick: () => {
+								if (!picking) choose();
+							},
 							style: {
 								display: "flex",
 								alignItems: "center",
@@ -16295,6 +16309,15 @@ var sectionLabel = {
 	color: "var(--muted)",
 	marginBottom: "6px"
 };
+/**
+* Moves focus to `next` when `pressed`, a button that unmounts once its request
+* succeeds, still holds it or it has already fallen to the page body. Focus the
+* user moved elsewhere while the request ran stays where it is.
+*/
+function handFocus(pressed, next) {
+	const active = document.activeElement;
+	if (!active || active === pressed || active === document.body) next?.focus();
+}
 function SettingsPage({ vaults, activeVaultId, hasPat, hasGhAuth, autoSync, autoSyncMins, autoCommit, syncPrefsError, shortcut, onClose, onSwitchVault, onConnect, onForget, onSetPat, onSetKnowledge, onAutoSync, onAutoSyncMins, onAutoCommit, onSetShortcut, onRecordingChange }) {
 	const [pat, setPat] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -16319,13 +16342,15 @@ function SettingsPage({ vaults, activeVaultId, hasPat, hasGhAuth, autoSync, auto
 			}));
 		}
 	}, []);
-	const [knowledgeBusy, setKnowledgeBusy] = useState(null);
+	const [knowledgeBusy, setKnowledgeBusy] = useState(() => /* @__PURE__ */ new Set());
 	const [confirmForget, setConfirmForget] = useState(null);
 	const [forgetError, setForgetError] = useState(null);
 	const [recording, setRecording] = useState(false);
 	const [shortcutError, setShortcutError] = useState(null);
+	const vaultsLabelRef = useRef(null);
+	const authStatusRef = useRef(null);
 	const toggleKnowledge = useCallback(async (vault, next) => {
-		setKnowledgeBusy(vault.id);
+		setKnowledgeBusy((s) => new Set(s).add(vault.id));
 		setKnowledgeMsg((m) => ({
 			...m,
 			[vault.id]: null
@@ -16364,7 +16389,7 @@ function SettingsPage({ vaults, activeVaultId, hasPat, hasGhAuth, autoSync, auto
 		} catch (e) {
 			say(e instanceof Error ? e.message : String(e), true);
 		} finally {
-			setKnowledgeBusy(null);
+			setKnowledgeBusy((s) => new Set([...s].filter((id) => id !== vault.id)));
 		}
 	}, [onSetKnowledge]);
 	useEffect(() => {
@@ -16511,7 +16536,12 @@ function SettingsPage({ vaults, activeVaultId, hasPat, hasGhAuth, autoSync, auto
 				children: [
 					/* @__PURE__ */ jsxs("div", { children: [
 						/* @__PURE__ */ jsx("div", {
-							style: sectionLabel,
+							ref: vaultsLabelRef,
+							tabIndex: -1,
+							style: {
+								...sectionLabel,
+								outline: "none"
+							},
 							children: i18nT("apps.mdNotebook.settings.vaultsSection")
 						}),
 						/* @__PURE__ */ jsxs("div", {
@@ -16686,11 +16716,11 @@ function SettingsPage({ vaults, activeVaultId, hasPat, hasGhAuth, autoSync, auto
 													color: "var(--muted)",
 													marginTop: "1px"
 												},
-												children: knowledgeBusy === v.id ? v.knowledge ? i18nT("apps.mdNotebook.settings.knowledgeRemoving") : i18nT("apps.mdNotebook.settings.knowledgeAdding") : v.knowledge ? i18nT("apps.mdNotebook.settings.knowledgeIndexed") : i18nT("apps.mdNotebook.settings.knowledgeNotIndexed")
+												children: knowledgeBusy.has(v.id) ? v.knowledge ? i18nT("apps.mdNotebook.settings.knowledgeRemoving") : i18nT("apps.mdNotebook.settings.knowledgeAdding") : v.knowledge ? i18nT("apps.mdNotebook.settings.knowledgeIndexed") : i18nT("apps.mdNotebook.settings.knowledgeNotIndexed")
 											})]
 										}), /* @__PURE__ */ jsx(Switch, {
 											on: Boolean(v.knowledge),
-											disabled: knowledgeBusy === v.id,
+											busy: knowledgeBusy.has(v.id),
 											label: i18nT("apps.mdNotebook.knowledge.label"),
 											onChange: (next) => void toggleKnowledge(v, next)
 										})]
@@ -16730,14 +16760,17 @@ function SettingsPage({ vaults, activeVaultId, hasPat, hasGhAuth, autoSync, auto
 									}),
 									/* @__PURE__ */ jsx("button", {
 										type: "button",
-										disabled: busy,
-										onClick: async () => {
+										"aria-disabled": busy || void 0,
+										"aria-busy": busy || void 0,
+										onClick: async (ev) => {
 											const id = confirmForget;
-											if (!id) return;
+											if (busy || !id) return;
+											const pressed = ev.currentTarget;
 											setBusy(true);
 											setForgetError(null);
 											try {
 												await onForget(id);
+												handFocus(pressed, vaultsLabelRef.current);
 												setConfirmForget(null);
 											} catch (e) {
 												setForgetError(e instanceof Error ? e.message : String(e));
@@ -16787,10 +16820,13 @@ function SettingsPage({ vaults, activeVaultId, hasPat, hasGhAuth, autoSync, auto
 							children: i18nT("apps.mdNotebook.settings.githubSection")
 						}),
 						/* @__PURE__ */ jsx("div", {
+							ref: authStatusRef,
+							tabIndex: -1,
 							style: {
 								fontSize: "11px",
 								color: "var(--muted)",
-								marginBottom: "6px"
+								marginBottom: "6px",
+								outline: "none"
 							},
 							children: authStatus
 						}),
@@ -16840,13 +16876,17 @@ function SettingsPage({ vaults, activeVaultId, hasPat, hasGhAuth, autoSync, auto
 								}),
 								hasPat && /* @__PURE__ */ jsx("button", {
 									type: "button",
-									disabled: busy,
-									onClick: async () => {
+									"aria-disabled": busy || void 0,
+									"aria-busy": busy || void 0,
+									onClick: async (ev) => {
+										if (busy) return;
+										const pressed = ev.currentTarget;
 										setBusy(true);
 										setPatNote(null);
 										try {
 											await onSetPat("");
 											setPatNote({ text: i18nT("apps.mdNotebook.settings.tokenCleared") });
+											handFocus(pressed, authStatusRef.current);
 										} catch (e) {
 											setPatNote({
 												text: i18nT("apps.mdNotebook.settings.tokenClearFailed", { message: e instanceof Error ? e.message : String(e) }),
@@ -18716,6 +18756,7 @@ function MdNotebookPage() {
 		children: error ? i18nT("apps.mdNotebook.boot.unreachable", { message: error }) : i18nT("apps.mdNotebook.boot.loading")
 	});
 	if (!vaults.length || showConnect) return /* @__PURE__ */ jsx(ConnectVault, {
+		focusTitle: settingsOpen,
 		onCancel: vaults.length ? () => setShowConnect(false) : null,
 		onConnected: (v) => {
 			setVaults((prev) => [...prev ?? [], v]);
