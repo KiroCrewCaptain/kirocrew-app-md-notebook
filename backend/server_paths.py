@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import json
 import ntpath
 import os
 from pathlib import Path, PurePosixPath
@@ -571,6 +572,102 @@ def _list_note_files_sync(root: Path) -> list[str]:
 
 async def list_note_files(root: Path) -> list[str]:
     return await asyncio.to_thread(_list_note_files_sync, root)
+
+
+# The image types an Obsidian `![[file]]` embed renders as a picture: the
+# UI's embed pattern and `/api/file-raw`'s allowed extensions name the same set.
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
+# shortcut: a vault with more images than this lists the first ones only and says
+# so; the UI then skips the unique-name lookup. Raise it if real vaults hit it.
+MAX_VAULT_IMAGES = 20_000
+# `.obsidian/app.json` is a few hundred bytes; anything far larger is not one.
+MAX_OBSIDIAN_CONFIG_BYTES = 256 * 1024
+
+
+def _list_vault_images_sync(root: Path) -> tuple[list[str], bool]:
+    """Vault-relative posix paths of image files, skipping dotted entries, and
+    whether the list was cut at ``MAX_VAULT_IMAGES``.
+
+    Walked like the note listing (hidden folders pruned, links to folders not
+    followed). Only names leave here: the bytes are still served by the guarded
+    `/api/file-raw`, which refuses a link, a sensitive target or a non-image.
+    """
+    out: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        for name in sorted(filenames):
+            if name.startswith(".") or not name.lower().endswith(IMAGE_EXTENSIONS):
+                continue
+            if len(out) >= MAX_VAULT_IMAGES:
+                return out, True
+            rel = os.path.relpath(os.path.join(dirpath, name), root)
+            out.append(rel.replace(os.sep, "/"))
+    return out, False
+
+
+def normalize_attachment_folder(value: Any) -> Optional[str]:
+    """Obsidian's ``attachmentFolderPath`` as a safe vault-relative folder, or None.
+
+    Obsidian writes ``/`` (or nothing) for the vault root, ``./`` or ``./sub`` for
+    a folder beside the note, and ``assets`` for a folder under the vault root.
+    The result keeps a leading ``./`` for the note-relative form and is otherwise
+    a plain relative path ("" is the root). The value is untrusted text from the
+    vault, so anything absolute, drive-lettered, climbing (``..``) or carrying a
+    NUL is refused rather than normalised.
+    """
+    if not isinstance(value, str) or len(value) > 1024 or "\0" in value:
+        return None
+    raw = value.strip().replace("\\", "/")
+    note_relative = raw == "." or raw.startswith("./")
+    if ntpath.splitdrive(raw)[0] or raw.startswith("//"):
+        return None
+    parts = [p for p in raw.split("/") if p and p != "."]
+    if ".." in parts:
+        return None
+    folder = "/".join(parts)
+    return f"./{folder}" if note_relative else folder
+
+
+def _obsidian_attachment_folder_sync(root: Path) -> Optional[str]:
+    """``attachmentFolderPath`` from the vault's ``.obsidian/app.json``, or None.
+
+    Read through the same no-follow gate as a note. A missing, linked,
+    oversized or malformed file only means "no configured folder": it never
+    stops the vault from opening. ``within_root`` refuses a ``.obsidian`` folder
+    linked out of the vault.
+    """
+    try:
+        data = read_bytes_nofollow(
+            str(root / ".obsidian" / "app.json"),
+            within_root=str(root),
+            max_bytes=MAX_OBSIDIAN_CONFIG_BYTES,
+        )
+    except (OSError, FileTooLargeError):
+        return None
+    if data is None:
+        return None
+    try:
+        config = json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(config, dict):
+        return None
+    return normalize_attachment_folder(config.get("attachmentFolderPath"))
+
+
+def _vault_attachments_sync(root: Path) -> dict[str, Any]:
+    images, truncated = _list_vault_images_sync(root)
+    return {
+        "attachmentFolder": _obsidian_attachment_folder_sync(root),
+        "images": images,
+        "truncated": truncated,
+    }
+
+
+async def vault_attachments(root: Path) -> dict[str, Any]:
+    """What the UI needs to resolve an Obsidian embed: the configured
+    attachment folder and the vault's image files."""
+    return await asyncio.to_thread(_vault_attachments_sync, root)
 
 
 def _snapshot_sync(root: Path) -> dict[str, float]:

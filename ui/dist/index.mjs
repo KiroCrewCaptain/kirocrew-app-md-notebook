@@ -11630,6 +11630,55 @@ function noteRelativeSegments(segments, noteDir, vaultRoot) {
 	} else if (segment && segment !== ".") out.push(segment);
 	return out;
 }
+/** Every segment names something: no empty, `.` or `..` part. */
+function plainSegments(segments) {
+	return segments.length > 0 && segments.every((s) => s !== "" && s !== "." && s !== "..");
+}
+/**
+* The embed target under the vault's configured Obsidian attachment folder, as
+* segments under the vault root: `[]` when the vault configures none (or the
+* target is not a plain path), else one path. A `./sub` folder sits beside the
+* note, so it needs the note's folder.
+*/
+function embedFolderPaths(segments, attachments, noteDir, vaultRoot) {
+	const folder = attachments?.attachmentFolder;
+	if (folder == null || !plainSegments(segments)) return [];
+	const parts = folder.split("/").filter((s) => s && s !== ".");
+	if (parts.includes("..")) return [];
+	if (!folder.startsWith("./")) return [[...parts, ...segments]];
+	const base = noteRelativeSegments([], noteDir, vaultRoot);
+	return base ? [[
+		...base,
+		...parts,
+		...segments
+	]] : [];
+}
+/**
+* The image an Obsidian `![[file]]` embed names, as segments under the vault
+* root, found in the vault's image list; null when the list cannot say.
+*
+* Tried in Obsidian's order: the target as a path from the vault root, under
+* the configured attachment folder, beside the note, and last the one image in
+* the vault whose path ends with the target (a migrated vault with no
+* `.obsidian` left writes bare file names). Two such images resolve to neither:
+* picking one would show a picture the author may not have meant. A list cut
+* short cannot prove a name unique, so that last try is skipped then.
+*/
+function findEmbedImage(segments, attachments, noteDir, vaultRoot) {
+	if (!attachments || !plainSegments(segments)) return null;
+	const have = new Set(attachments.images);
+	const noteFolder = noteRelativeSegments([], noteDir, vaultRoot);
+	const hit = [
+		[...segments],
+		...embedFolderPaths(segments, attachments, noteDir, vaultRoot),
+		...noteFolder ? [[...noteFolder, ...segments]] : []
+	].find((p) => have.has(p.join("/")));
+	if (hit) return hit;
+	if (attachments.truncated) return null;
+	const tail = segments.join("/");
+	const matches = attachments.images.filter((p) => p === tail || p.endsWith(`/${tail}`));
+	return matches.length === 1 ? matches[0].split("/") : null;
+}
 function shiftListItem(text, pos, out) {
 	const lineStart = text.lastIndexOf("\n", pos - 1) + 1;
 	const nl = text.indexOf("\n", pos);
@@ -14965,6 +15014,11 @@ function MermaidBlock({ code }) {
 * one of them would touch each call site for a value only the leaf needs.
 */
 var VaultRootCtx = createContext(void 0);
+/**
+* The open vault's Obsidian attachment folder and image files, read by
+* `NoteEmbed`. A context for the same reason as `VaultRootCtx`.
+*/
+var VaultAttachmentsCtx = createContext(void 0);
 // src/NoteImage.tsx
 /**
 * Rendered `![alt](src)` image for the Notes preview.
@@ -15055,9 +15109,12 @@ function NoteImage({ src, alt, rawSrc, fallbackSrc, width }) {
 	});
 }
 /**
-* An Obsidian `![[file]]` image embed. Obsidian reads the target as a path from
-* the vault root, which is also where it puts new attachments by default, so
-* that is tried first and the same path beside the note second. A target in
+* An Obsidian `![[file]]` image embed. When the vault's image list is known,
+* `findEmbedImage` picks the file in Obsidian's order (path from the vault root,
+* the configured attachment folder, beside the note, then a unique file name)
+* and only that file is asked for. Otherwise, or when the list has no match,
+* the target is tried as a path from the vault root first and then under the
+* attachment folder or beside the note. A target in
 * Obsidian's relative link format (`./a.png`, `../assets/a.png`) is read from
 * the note's folder alone. Every try goes through `vaultRootImageSrc`, so a
 * target that is absolute, climbs above the vault root, or keeps a `.` or `..`
@@ -15065,11 +15122,17 @@ function NoteImage({ src, alt, rawSrc, fallbackSrc, width }) {
 */
 function NoteEmbed({ target, noteDir, alt, width }) {
 	const vaultRoot = useContext(VaultRootCtx);
+	const attachments = useContext(VaultAttachmentsCtx);
 	const segments = target.split(/[\\/]/);
 	const rooted = (s) => `/${s.map(encodeURIComponent).join("/")}`;
 	const relative = segments[0] === "." || segments[0] === "..";
 	const inVault = relative ? noteRelativeSegments(segments, noteDir, vaultRoot) : null;
-	const candidates = relative ? [inVault && vaultRootImageSrc(rooted(inVault), vaultRoot)] : [vaultRootImageSrc(rooted(segments), vaultRoot), vaultRootImageSrc(rooted(segments), noteDir)];
+	const found = relative ? null : findEmbedImage(segments, attachments, noteDir, vaultRoot);
+	const candidates = relative ? [inVault && vaultRootImageSrc(rooted(inVault), vaultRoot)] : found ? [vaultRootImageSrc(rooted(found), vaultRoot)] : [
+		vaultRootImageSrc(rooted(segments), vaultRoot),
+		...embedFolderPaths(segments, attachments, noteDir, vaultRoot).map((p) => vaultRootImageSrc(rooted(p), vaultRoot)),
+		vaultRootImageSrc(rooted(segments), noteDir)
+	];
 	const tries = [...new Set(candidates)].filter((t) => !!t);
 	return /* @__PURE__ */ jsx(NoteImage, {
 		src: tries[0] ?? null,
@@ -15256,7 +15319,7 @@ function detailsBodyNodes(body, key, noteDir) {
 	}
 	return nodes;
 }
-function Preview({ content, onToggleCheckbox, editRange, onStartEdit, onCommitEdit, onCancelEdit, onSplitEdit, onDirtyEdit, noteDir, vaultRoot }) {
+function Preview({ content, onToggleCheckbox, editRange, onStartEdit, onCommitEdit, onCancelEdit, onSplitEdit, onDirtyEdit, noteDir, vaultRoot, attachments }) {
 	const rawLines = content.replace(FM_RE, "").split("\n");
 	const lines = rawLines[rawLines.length - 1] === "" ? rawLines.slice(0, -1) : rawLines;
 	const out = [];
@@ -15498,7 +15561,10 @@ function Preview({ content, onToggleCheckbox, editRange, onStartEdit, onCommitEd
 		},
 		children: /* @__PURE__ */ jsx(VaultRootCtx.Provider, {
 			value: vaultRoot,
-			children: out
+			children: /* @__PURE__ */ jsx(VaultAttachmentsCtx.Provider, {
+				value: attachments,
+				children: out
+			})
 		})
 	});
 }
@@ -15654,6 +15720,8 @@ var notesApi = {
 	* else. `empty: true` means nothing has been deleted yet and no folder exists.
 	*/
 	openTrash: (vault) => mdnbCall("POST", mdnbVaultQuery("/trash/open", vault)),
+	/** The vault's Obsidian attachment folder and image files, for `![[file]]` embeds. */
+	attachments: (vault) => mdnbCall("GET", mdnbVaultQuery("/attachments", vault)),
 	search: (vault, q) => mdnbCall("GET", mdnbVaultQuery(`/search?q=${encodeURIComponent(q)}`, vault)),
 	changes: (vault, since) => mdnbCall("GET", mdnbVaultQuery(`/changes?since=${since}`, vault)),
 	/** The user's sync settings. Not vault-scoped: they apply to every vault. */
@@ -17999,6 +18067,17 @@ function useMdNotebookPageState() {
 	* because they report the more recent action.
 	*/
 	const settingsError = settingsWriteError ?? (settingsLoadError instanceof Error ? settingsLoadError.message : null);
+	const { data: attachments } = useQuery({
+		queryKey: [
+			"md-notebook",
+			"attachments",
+			activeVaultId
+		],
+		queryFn: () => notesApi.attachments(activeVaultId),
+		enabled: !!activeVaultId,
+		retry: false,
+		staleTime: 3e4
+	});
 	const legacyCleared = useRef(false);
 	useEffect(() => {
 		const s = settingsData?.settings;
@@ -18716,7 +18795,8 @@ function useMdNotebookPageState() {
 			setMode(m);
 			setEditBlock(null);
 			savePref(LS.view, m);
-		}, [])
+		}, []),
+		attachments
 	};
 }
 // src/MdNotebookPage.tsx
@@ -18745,7 +18825,7 @@ var iconBtn = {
 	flexShrink: 0
 };
 function MdNotebookPage() {
-	const { vaults, setVaults, notes, activePath, content, setContent, backlinks, setDirty, query, setQuery, results, collapsed, syncing, error, editBlock, showConnect, setShowConnect, vaultSelOpen, setVaultSelOpen, sortOpen, setSortOpen, fileConflict, setFileConflict, settingsOpen, setSettingsOpen, auth, confirmDelete, setConfirmDelete, mode, sortKey, setSortKey, view, setView, isMobile, ime, setNarrowPanelOpen, panelShown, panelW, activeVaultId, autoSync, autoSyncMins, autoCommit, syncShortcut, fullWidth, recordingShortcutRef, setAutoSyncPref, setAutoSyncMinsPref, toggleFullWidth, columnMaxWidth, headerControls, headerBandWidth, headerControlsRef, headerBandRef, titleClearance, stackTitle, setSyncShortcutPref, setAutoCommitPref, trashMsg, setTrashMsg, openTrash, lastSyncByVault, contentRef, mtimeRef, hashRef, dirtyRef, staleBackend, settingsError, flushSave, openNote, edit, markDirty, startBlockEdit, cancelBlockEdit, commitBlockEdit, splitBlockEdit, toggleCheckbox, switchVault, newNote, isPinned, tree, moveNote, renameNote, removeNote, forgetVault, savePat, setVaultKnowledge, runSync, noteActions, toggle, togglePanel, startResize, switchMode } = useMdNotebookPageState();
+	const { vaults, setVaults, notes, activePath, content, setContent, backlinks, setDirty, query, setQuery, results, collapsed, syncing, error, editBlock, showConnect, setShowConnect, vaultSelOpen, setVaultSelOpen, sortOpen, setSortOpen, fileConflict, setFileConflict, settingsOpen, setSettingsOpen, auth, confirmDelete, setConfirmDelete, mode, sortKey, setSortKey, view, setView, isMobile, ime, setNarrowPanelOpen, panelShown, panelW, activeVaultId, autoSync, autoSyncMins, autoCommit, syncShortcut, fullWidth, recordingShortcutRef, setAutoSyncPref, setAutoSyncMinsPref, toggleFullWidth, columnMaxWidth, headerControls, headerBandWidth, headerControlsRef, headerBandRef, titleClearance, stackTitle, setSyncShortcutPref, setAutoCommitPref, trashMsg, setTrashMsg, openTrash, lastSyncByVault, contentRef, mtimeRef, hashRef, dirtyRef, staleBackend, settingsError, flushSave, openNote, edit, markDirty, startBlockEdit, cancelBlockEdit, commitBlockEdit, splitBlockEdit, toggleCheckbox, switchVault, newNote, isPinned, tree, moveNote, renameNote, removeNote, forgetVault, savePat, setVaultKnowledge, runSync, noteActions, toggle, togglePanel, startResize, switchMode, attachments } = useMdNotebookPageState();
 	if (vaults === null) return /* @__PURE__ */ jsx("div", {
 		style: {
 			padding: "24px",
@@ -19542,6 +19622,7 @@ function MdNotebookPage() {
 									content,
 									noteDir,
 									vaultRoot,
+									attachments,
 									onToggleCheckbox: toggleCheckbox,
 									editRange: editBlock,
 									onStartEdit: startBlockEdit,

@@ -13,18 +13,21 @@ import userEvent from '@testing-library/user-event'
 import { noteDirPath, resolveNoteImageSrc, vaultRootImageSrc } from '../src/utils'
 import { Preview } from '../src/Preview'
 import { NoteImage } from '../src/NoteImage'
+import type { VaultAttachments } from '../src/types'
 
 function renderPreview(
   content: string,
   noteDir?: string,
   onStartEdit = vi.fn(),
   vaultRoot?: string,
+  attachments?: VaultAttachments,
 ) {
   render(
     <Preview
       content={content}
       noteDir={noteDir}
       vaultRoot={vaultRoot}
+      attachments={attachments}
       onToggleCheckbox={vi.fn()}
       editRange={null}
       onStartEdit={onStartEdit}
@@ -417,5 +420,89 @@ describe('md-notebook/Preview Obsidian embeds', () => {
     const onStartEdit = renderPreview('![[a.png]]', '/vault', vi.fn(), '/vault')
     await userEvent.click(screen.getByAltText('a.png'))
     expect(onStartEdit).toHaveBeenCalledWith(0, 0)
+  })
+})
+
+describe('md-notebook/Preview Obsidian embeds with the vault image list', () => {
+  const url = (p: string) => `/api/file-raw?path=${encodeURIComponent(p)}`
+  const list = (images: string[], attachmentFolder: string | null = null, truncated = false): VaultAttachments => ({
+    attachmentFolder,
+    images,
+    truncated,
+  })
+
+  it('resolves from the configured attachment folder, beside a markdown image', () => {
+    renderPreview('![Arch](a.png) ![[image.png]]', '/vault/notes', vi.fn(), '/vault', list(['attachments/image.png'], 'attachments'))
+    expect(screen.getByAltText('Arch').getAttribute('src')).toBe(url('/vault/notes/a.png'))
+    expect(screen.getByAltText('image.png').getAttribute('src')).toBe(url('/vault/attachments/image.png'))
+  })
+
+  it('reads a ./ attachment folder from beside the note', () => {
+    renderPreview('![[image.png]]', '/vault/notes', vi.fn(), '/vault', list(['notes/files/image.png'], './files'))
+    expect(screen.getByAltText('image.png').getAttribute('src')).toBe(url('/vault/notes/files/image.png'))
+  })
+
+  it('prefers an explicit vault path, then the attachment folder, then the note folder', () => {
+    const images = ['a.png', 'attachments/a.png', 'notes/a.png', 'attachments/b.png', 'notes/b.png', 'notes/c.png', 'x/c.png']
+    renderPreview('![[a.png]] ![[b.png]] ![[c.png]]', '/vault/notes', vi.fn(), '/vault', list(images, 'attachments'))
+    expect(screen.getByAltText('a.png').getAttribute('src')).toBe(url('/vault/a.png'))
+    expect(screen.getByAltText('b.png').getAttribute('src')).toBe(url('/vault/attachments/b.png'))
+    expect(screen.getByAltText('c.png').getAttribute('src')).toBe(url('/vault/notes/c.png'))
+  })
+
+  it('keeps a bounded width on an embed found through the list', () => {
+    renderPreview('![[image.png|720]]', '/vault', vi.fn(), '/vault', list(['attachments/image.png'], 'attachments'))
+    const img = screen.getByAltText('image.png')
+    expect(img.getAttribute('src')).toBe(url('/vault/attachments/image.png'))
+    expect(img.style.width).toBe('720px')
+    expect(img.style.maxWidth).toBe('100%')
+  })
+
+  it('finds a unique file name anywhere in a vault with no .obsidian folder, spaces included', () => {
+    renderPreview('![[Pasted image 2.png]]', '/vault/notes', vi.fn(), '/vault', list(['media/2024/Pasted image 2.png', 'media/other.png']))
+    expect(screen.getByAltText('Pasted image 2.png').getAttribute('src')).toBe(url('/vault/media/2024/Pasted image 2.png'))
+  })
+
+  it('never picks one of two images sharing a file name', () => {
+    renderPreview('![[x.png]]', '/vault/notes', vi.fn(), '/vault', list(['a/x.png', 'b/x.png']))
+    const embed = () => screen.getByAltText('x.png')
+    expect(embed().getAttribute('src')).toBe(url('/vault/x.png'))
+    fireEvent.error(embed())
+    expect(embed().getAttribute('src')).toBe(url('/vault/notes/x.png'))
+    fireEvent.error(embed())
+    expect(document.querySelector('img')).toBeNull()
+    expect(screen.getByText('x.png').querySelector('svg')).not.toBeNull()
+  })
+
+  it('skips the file-name lookup when the list was cut short', () => {
+    renderPreview('![[x.png]]', '/vault', vi.fn(), '/vault', list(['deep/x.png'], null, true))
+    expect(screen.getByAltText('x.png').getAttribute('src')).toBe(url('/vault/x.png'))
+  })
+
+  it('tries the attachment folder as a path when the list has no match', () => {
+    renderPreview('![[x.png]]', '/vault/notes', vi.fn(), '/vault', list([], 'attachments', true))
+    const embed = () => screen.getByAltText('x.png')
+    expect(embed().getAttribute('src')).toBe(url('/vault/x.png'))
+    fireEvent.error(embed())
+    expect(embed().getAttribute('src')).toBe(url('/vault/attachments/x.png'))
+  })
+
+  it.each([
+    ['absolute target', '/etc/a.png', ['etc/a.png'], null],
+    ['dot-dot target', 'x/../../a.png', ['a.png'], null],
+    ['climbing attachment folder', 'a.png', ['a.png'], '../out'],
+  ])('never leaves the vault for a %s', (_name, target, images, folder) => {
+    renderPreview(`![[${target}]]`, '/vault/notes', vi.fn(), '/vault', list(images, folder))
+    for (const img of Array.from(document.querySelectorAll('img'))) {
+      const path = decodeURIComponent(img.getAttribute('src')!.split('path=')[1])
+      expect(path.startsWith('/vault/')).toBe(true)
+      expect(path).not.toContain('..')
+    }
+  })
+
+  it('leaves wikilinks alone in a table cell when the list is known', () => {
+    renderPreview(['| A |', '| --- |', '| [[Note]] |'].join('\n'), '/vault', vi.fn(), '/vault', list(['Note.png']))
+    expect(document.querySelector('img')).toBeNull()
+    expect(screen.getByText('Note')).toBeTruthy()
   })
 })

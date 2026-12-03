@@ -13,7 +13,7 @@ import {
   MIN_AUTO_SYNC_MINS,
   TAB_STOP,
 } from './constants'
-import type { Note, Shortcut, TreeNode } from './types'
+import type { Note, Shortcut, TreeNode, VaultAttachments } from './types'
 import { fmtDateFields } from './host/format'
 import { WINDOWS_ABS_PATH_RE, urlTransform } from './host/urlTransform'
 
@@ -259,6 +259,65 @@ export function noteRelativeSegments(segments: readonly string[], noteDir?: stri
     }
   }
   return out
+}
+
+/** Every segment names something: no empty, `.` or `..` part. */
+function plainSegments(segments: readonly string[]): boolean {
+  return segments.length > 0 && segments.every(s => s !== '' && s !== '.' && s !== '..')
+}
+
+/**
+ * The embed target under the vault's configured Obsidian attachment folder, as
+ * segments under the vault root: `[]` when the vault configures none (or the
+ * target is not a plain path), else one path. A `./sub` folder sits beside the
+ * note, so it needs the note's folder.
+ */
+export function embedFolderPaths(
+  segments: readonly string[],
+  attachments: VaultAttachments | undefined,
+  noteDir?: string,
+  vaultRoot?: string,
+): string[][] {
+  const folder = attachments?.attachmentFolder
+  if (folder == null || !plainSegments(segments)) return []
+  const parts = folder.split('/').filter(s => s && s !== '.')
+  if (parts.includes('..')) return []
+  if (!folder.startsWith('./')) return [[...parts, ...segments]]
+  const base = noteRelativeSegments([], noteDir, vaultRoot)
+  return base ? [[...base, ...parts, ...segments]] : []
+}
+
+/**
+ * The image an Obsidian `![[file]]` embed names, as segments under the vault
+ * root, found in the vault's image list; null when the list cannot say.
+ *
+ * Tried in Obsidian's order: the target as a path from the vault root, under
+ * the configured attachment folder, beside the note, and last the one image in
+ * the vault whose path ends with the target (a migrated vault with no
+ * `.obsidian` left writes bare file names). Two such images resolve to neither:
+ * picking one would show a picture the author may not have meant. A list cut
+ * short cannot prove a name unique, so that last try is skipped then.
+ */
+export function findEmbedImage(
+  segments: readonly string[],
+  attachments: VaultAttachments | undefined,
+  noteDir?: string,
+  vaultRoot?: string,
+): string[] | null {
+  if (!attachments || !plainSegments(segments)) return null
+  const have = new Set(attachments.images)
+  const noteFolder = noteRelativeSegments([], noteDir, vaultRoot)
+  const tries = [
+    [...segments],
+    ...embedFolderPaths(segments, attachments, noteDir, vaultRoot),
+    ...(noteFolder ? [[...noteFolder, ...segments]] : []),
+  ]
+  const hit = tries.find(p => have.has(p.join('/')))
+  if (hit) return hit
+  if (attachments.truncated) return null
+  const tail = segments.join('/')
+  const matches = attachments.images.filter(p => p === tail || p.endsWith(`/${tail}`))
+  return matches.length === 1 ? matches[0].split('/') : null
 }
 
 export function shiftListItem(

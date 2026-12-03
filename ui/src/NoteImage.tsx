@@ -38,8 +38,8 @@
 import { ImageOff } from 'lucide-react'
 import { useContext, useState } from 'react'
 
-import { noteRelativeSegments, vaultRootImageSrc } from './utils'
-import { VaultRootCtx } from './vaultRootContext'
+import { embedFolderPaths, findEmbedImage, noteRelativeSegments, vaultRootImageSrc } from './utils'
+import { VaultAttachmentsCtx, VaultRootCtx } from './vaultRootContext'
 
 /** File name of a source, used as the fallback label when alt is empty. */
 function srcLabel(src: string): string {
@@ -111,9 +111,12 @@ export function NoteImage({
 }
 
 /**
- * An Obsidian `![[file]]` image embed. Obsidian reads the target as a path from
- * the vault root, which is also where it puts new attachments by default, so
- * that is tried first and the same path beside the note second. A target in
+ * An Obsidian `![[file]]` image embed. When the vault's image list is known,
+ * `findEmbedImage` picks the file in Obsidian's order (path from the vault root,
+ * the configured attachment folder, beside the note, then a unique file name)
+ * and only that file is asked for. Otherwise, or when the list has no match,
+ * the target is tried as a path from the vault root first and then under the
+ * attachment folder or beside the note. A target in
  * Obsidian's relative link format (`./a.png`, `../assets/a.png`) is read from
  * the note's folder alone. Every try goes through `vaultRootImageSrc`, so a
  * target that is absolute, climbs above the vault root, or keeps a `.` or `..`
@@ -121,15 +124,25 @@ export function NoteImage({
  */
 export function NoteEmbed({ target, noteDir, alt, width }: { target: string; noteDir?: string; alt: string; width?: number }) {
   const vaultRoot = useContext(VaultRootCtx)
+  const attachments = useContext(VaultAttachmentsCtx)
   const segments = target.split(/[\\/]/)
   // A wikilink target is literal text, so each segment is encoded here for the
   // one decode `vaultRootImageSrc` applies to a markdown source.
   const rooted = (s: readonly string[]) => `/${s.map(encodeURIComponent).join('/')}`
   const relative = segments[0] === '.' || segments[0] === '..'
   const inVault = relative ? noteRelativeSegments(segments, noteDir, vaultRoot) : null
+  const found = relative ? null : findEmbedImage(segments, attachments, noteDir, vaultRoot)
   const candidates = relative
     ? [inVault && vaultRootImageSrc(rooted(inVault), vaultRoot)]
-    : [vaultRootImageSrc(rooted(segments), vaultRoot), vaultRootImageSrc(rooted(segments), noteDir)]
+    : found
+      ? [vaultRootImageSrc(rooted(found), vaultRoot)]
+      : [
+          vaultRootImageSrc(rooted(segments), vaultRoot),
+          ...embedFolderPaths(segments, attachments, noteDir, vaultRoot).map(p => vaultRootImageSrc(rooted(p), vaultRoot)),
+          vaultRootImageSrc(rooted(segments), noteDir),
+        ]
+  // shortcut: NoteImage takes one fallback, so a path try past the second is
+  // dropped; it only matters when the vault's image list is unknown or cut short.
   const tries = [...new Set(candidates)].filter((t): t is string => !!t)
   return (
     <NoteImage src={tries[0] ?? null} fallbackSrc={tries[1] ?? null} alt={alt || srcLabel(target)} rawSrc={target} width={width} />

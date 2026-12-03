@@ -89,7 +89,7 @@ export default function MdNotebookPage() {
     dirtyRef, staleBackend, settingsError, flushSave, openNote, edit, markDirty, startBlockEdit,
     cancelBlockEdit, commitBlockEdit, splitBlockEdit, toggleCheckbox, switchVault, newNote,
     isPinned, tree, moveNote, renameNote, removeNote, forgetVault, savePat, setVaultKnowledge,
-    runSync, noteActions, toggle, togglePanel, startResize, switchMode,
+    runSync, noteActions, toggle, togglePanel, startResize, switchMode, attachments,
   } = useMdNotebookPageState()
 
   // ---- render -----------------------------------------------------------
@@ -1043,6 +1043,7 @@ export default function MdNotebookPage() {
                 content={content}
                 noteDir={noteDir}
                 vaultRoot={vaultRoot}
+                attachments={attachments}
                 onToggleCheckbox={toggleCheckbox}
                 editRange={editBlock}
                 onStartEdit={startBlockEdit}

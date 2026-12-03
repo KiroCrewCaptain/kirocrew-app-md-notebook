@@ -30,7 +30,7 @@ import { CodeFenceBlock } from './CodeFenceBlock'
 import { DetailsBlock } from './DetailsBlock'
 import { MermaidBlock } from './MermaidBlock'
 import { NoteEmbed, NoteImage } from './NoteImage'
-import { VaultRootCtx } from './vaultRootContext'
+import { VaultAttachmentsCtx, VaultRootCtx } from './vaultRootContext'
 import { detailsSummaryFallbackLabel } from './labels'
 import {
   FM_RE,
@@ -43,7 +43,7 @@ import {
   resolveNoteImageSrc,
 } from './utils'
 import type { ParsedTable, TableAlign } from './utils'
-import type { EditRange } from './types'
+import type { EditRange, VaultAttachments } from './types'
 import { urlTransform } from './host/urlTransform'
 
 /**
@@ -306,6 +306,11 @@ export interface PreviewProps {
    * an image is served as an absolute path only.
    */
   vaultRoot?: string
+  /**
+   * The vault's Obsidian attachment folder and image files. Lets an
+   * `![[file.png]]` embed resolve by that folder and by a unique file name.
+   */
+  attachments?: VaultAttachments
 }
 
 export function Preview({
@@ -319,6 +324,7 @@ export function Preview({
   onDirtyEdit,
   noteDir,
   vaultRoot,
+  attachments,
 }: PreviewProps) {
   const body = content.replace(FM_RE, '')
   // `split('\n')` yields a trailing EMPTY segment whenever the body ends with a
@@ -698,7 +704,9 @@ export function Preview({
         minHeight: '100%',
       }}
     >
-      <VaultRootCtx.Provider value={vaultRoot}>{out}</VaultRootCtx.Provider>
+      <VaultRootCtx.Provider value={vaultRoot}>
+        <VaultAttachmentsCtx.Provider value={attachments}>{out}</VaultAttachmentsCtx.Provider>
+      </VaultRootCtx.Provider>
     </div>
   )
 }

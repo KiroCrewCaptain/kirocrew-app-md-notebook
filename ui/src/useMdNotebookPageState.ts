@@ -636,6 +636,18 @@ export function useMdNotebookPageState() {
   const settingsError =
     settingsWriteError ?? (settingsLoadError instanceof Error ? settingsLoadError.message : null)
 
+  // ---- Obsidian attachments ---------------------------------------------
+  // The vault's configured attachment folder and image files, which resolve an
+  // `![[file.png]]` embed by folder and by a unique file name. A failed read
+  // (an older backend, an unreadable vault) leaves embeds on their path tries.
+  const { data: attachments } = useQuery({
+    queryKey: ['md-notebook', 'attachments', activeVaultId],
+    queryFn: () => notesApi.attachments(activeVaultId),
+    enabled: !!activeVaultId,
+    retry: false,
+    staleTime: 30_000,
+  })
+
   const legacyCleared = useRef(false)
   useEffect(() => {
     const s = settingsData?.settings
@@ -1584,6 +1596,6 @@ export function useMdNotebookPageState() {
     dirtyRef, staleBackend, settingsError, flushSave, openNote, edit, markDirty, startBlockEdit,
     cancelBlockEdit, commitBlockEdit, splitBlockEdit, toggleCheckbox, switchVault, newNote,
     isPinned, tree, moveNote, renameNote, removeNote, forgetVault, savePat, setVaultKnowledge,
-    runSync, noteActions, toggle, togglePanel, startResize, switchMode,
+    runSync, noteActions, toggle, togglePanel, startResize, switchMode, attachments,
   }
 }

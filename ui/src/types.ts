@@ -26,6 +26,20 @@ export interface Note {
   syncStatus: 'synced' | 'pending'
 }
 
+/** What `/api/attachments` returns: how an Obsidian `![[file]]` embed is found. */
+export interface VaultAttachments {
+  /**
+   * The vault's `attachmentFolderPath` from `.obsidian/app.json`: vault-relative
+   * (`""` is the root), or `./sub` for a folder beside the note. Null when the
+   * vault configures none.
+   */
+  attachmentFolder: string | null
+  /** Vault-relative paths of the vault's image files. */
+  images: string[]
+  /** The list was cut short, so a missing name proves nothing. */
+  truncated: boolean
+}
+
 export interface WikiLink {
   target: string
   alias?: string | null

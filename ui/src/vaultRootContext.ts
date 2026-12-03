@@ -1,5 +1,7 @@
 import { createContext } from 'react'
 
+import type { VaultAttachments } from './types'
+
 /**
  * Absolute path of the open vault's content root (its local path plus subfolder).
  *
@@ -11,3 +13,9 @@ import { createContext } from 'react'
  * one of them would touch each call site for a value only the leaf needs.
  */
 export const VaultRootCtx = createContext<string | undefined>(undefined)
+
+/**
+ * The open vault's Obsidian attachment folder and image files, read by
+ * `NoteEmbed`. A context for the same reason as `VaultRootCtx`.
+ */
+export const VaultAttachmentsCtx = createContext<VaultAttachments | undefined>(undefined)

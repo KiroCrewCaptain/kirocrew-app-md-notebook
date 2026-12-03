@@ -138,6 +138,13 @@ able to search these notes.
    clear a token), and **Sync**: **Auto sync** on a timer, **Autosave to
    history**, and the shortcut.
 
+Pictures show in the note whether it links them the markdown way or the
+Obsidian way, with double brackets after an exclamation mark (a number after a
+bar inside the brackets sets a width). An Obsidian picture is looked for where the name points, then in the attachment folder set
+in Obsidian, then beside the note, then anywhere in the vault if exactly one
+picture has that name. When two pictures share the name and the note does not
+say which, it shows the name with a broken-picture mark instead of guessing.
+
 Limits worth knowing: `[[links]]` show in colour but are not clickable in the
 note itself; open the other note from the panel, or from **Linked from** on the
 note being linked to. If a file changes on disk while you have it open, Notes

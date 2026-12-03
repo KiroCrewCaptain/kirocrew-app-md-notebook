@@ -96,6 +96,7 @@ from backend.server_paths import (  # noqa: E402
     resolve_write_dir_checked,
     safe_join,
     trash_dir_path,
+    vault_attachments,
     vault_mutation_path,
     vault_path,
 )
@@ -147,6 +148,7 @@ FEATURES = [
     "pickFolder",
     "settings",
     "autoSyncLoop",
+    "attachments",
 ]
 
 # A write we made ourselves is ignored by change detection for this long, so
@@ -885,6 +887,12 @@ async def api_notes(request: web.Request) -> web.Response:
     return web.json_response({"notes": await note_listing(vault)})
 
 
+async def api_attachments(request: web.Request) -> web.Response:
+    """The vault's Obsidian attachment folder and image files, for `![[file]]` embeds."""
+    vault = await require_vault(request)
+    return web.json_response(await vault_attachments(await vault_path(vault)))
+
+
 async def api_note_read(request: web.Request) -> web.Response:
     vault = await require_vault(request)
     rel = require_note_path(request.query.get("path"))
@@ -1508,6 +1516,7 @@ def create_app() -> web.Application:
     app.router.add_get("/api/changes", api_changes)
     app.router.add_get("/api/notes", api_notes)
     app.router.add_get("/api/note", api_note_read)
+    app.router.add_get("/api/attachments", api_attachments)
     app.router.add_put("/api/note", api_note_save)
     app.router.add_delete("/api/note", api_note_delete)
     app.router.add_post("/api/note/new", api_note_new)

@@ -11,7 +11,7 @@ import { edgeChallengeMessage, noteEdgeAuthChallenge } from './host/edgeAuthChal
 import { i18nT } from './host/i18n'
 import { API_BASE } from './constants'
 import { vaultContentPath } from './utils'
-import type { Note, NoteDoc, NotesSettings, SearchHit, SyncResult, Vault } from './types'
+import type { Note, NoteDoc, NotesSettings, SearchHit, SyncResult, Vault, VaultAttachments } from './types'
 
 /** An API failure that carries the response payload callers need. */
 export class ApiError extends Error {
@@ -173,6 +173,9 @@ export const notesApi = {
       'POST',
       mdnbVaultQuery('/trash/open', vault),
     ),
+
+  /** The vault's Obsidian attachment folder and image files, for `![[file]]` embeds. */
+  attachments: (vault: string | null) => mdnbCall<VaultAttachments>('GET', mdnbVaultQuery('/attachments', vault)),
 
   search: (vault: string | null, q: string) =>
     mdnbCall<{ results: SearchHit[] }>('GET', mdnbVaultQuery(`/search?q=${encodeURIComponent(q)}`, vault)),
