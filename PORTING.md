@@ -35,8 +35,9 @@ here.
 
 - `app.json` `name` (`md-notebook`), `version` (the built-in's `1.0.0`, raised
   to `1.0.1` for the first release Kiro Crew pins, to `1.0.2` for the two
-  fixes above and to `1.0.3` for the backend's move onto the public backend
-  SDK, and only ever raised), `permissions`
+  fixes above, to `1.0.3` for the backend's move onto the public backend
+  SDK and to `1.0.4` for the bundle's `process.env.NODE_ENV` define, and only
+  ever raised), `permissions`
   (`/apps/md-notebook/api`, `/api/knowledge`), `credentialMasks` (`state/`),
   `platform`, `defaultEnabled` (`false`), every display field, `useCases` and
   `configuration`. `tests/test_manifest_contract.py` compares them with the
