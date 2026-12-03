@@ -19,6 +19,12 @@ export const HOST_MODULES = [
 
 export default defineConfig({
   plugins: [react()],
+  // Library mode leaves `process.env.NODE_ENV` in the bundled framer-motion, and
+  // the dashboard page has no `process`: rendering a `motion` element threw. The
+  // bundle is a production build, so say so.
+  define: {
+    'process.env.NODE_ENV': JSON.stringify('production'),
+  },
   build: {
     lib: {
       entry: 'src/index.tsx',
