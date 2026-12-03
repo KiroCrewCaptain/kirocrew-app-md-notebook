@@ -36,7 +36,8 @@ here.
 - `app.json` `name` (`md-notebook`), `version` (the built-in's `1.0.0`, raised
   to `1.0.1` for the first release Kiro Crew pins, to `1.0.2` for the two
   fixes above, to `1.0.3` for the backend's move onto the public backend
-  SDK and to `1.0.4` for the bundle's `process.env.NODE_ENV` define, and only
+  SDK, to `1.0.4` for the bundle's `process.env.NODE_ENV` define and to `1.0.5`
+  for the owner check on the gateway's signed principal claim, and only
   ever raised), `permissions`
   (`/apps/md-notebook/api`, `/api/knowledge`), `credentialMasks` (`state/`),
   `platform`, `defaultEnabled` (`false`), every display field, `useCases` and
@@ -85,7 +86,8 @@ controls instead of copies that would drift from the policy every other Kiro Cre
 surface enforces. It reaches two host modules, both public, and nothing else:
 the backend SDK (`kiro_crew.apps.backend_sdk`, App Kit `api-reference.md`,
 "Backend SDK"), at App Kit level 21, and the proxy signature check
-(`kiro_crew.apps.proxy_auth`, "Proxy Authentication"). Every name is imported in
+(`kiro_crew.apps.proxy_auth`, "Proxy Authentication" and "Signed principal
+claim"). Every name is imported in
 `backend/_host.py` and nowhere else; a name the host lacks, or a backend SDK below
 level 21, is recorded, and `server.py` refuses to start (naming them) rather than
 run with a weaker fence. `tests/test_host_bridge.py` pins that, and that the
@@ -94,6 +96,7 @@ gateway's launch serves `/health`.
 | Host module | Names | Use |
 |---|---|---|
 | `kiro_crew.apps.proxy_auth` | `verify_proxy_request`, `raw_request_target` | The gateway's signature on every proxied request |
+| | `verify_proxy_principal_claim`, `ProxyPrincipalReplayCache`, `PRINCIPAL_OWNER_SESSION` | The gateway's signed principal claim (`backend.signedPrincipal`): every route but the health probes serves only an `owner-session` claim that verifies for that exact request, and answers 403 `owner_required` otherwise |
 | `kiro_crew.apps.backend_sdk` | `scrub_outbound`, `redact_local_paths` | Error text redaction (credentials and exfiltration URLs, then host paths); a text either pass cannot finish is withheld |
 | | `is_sensitive_path`, `contains_sensitive_path` | The credential fence on attach and clone paths, both directions |
 | | `read_bytes_nofollow`, `FileTooLargeError` | Every note read: the sensitive-path gate, no link at the final name, the opened descriptor checked, and no hardlinked or non-regular file |

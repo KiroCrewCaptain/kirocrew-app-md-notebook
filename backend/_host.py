@@ -13,8 +13,9 @@ Two host modules are reached, both public:
   "Backend SDK"). Every name below was published by App Kit level
   :data:`HOST_SDK_LEVEL` at the latest, and the package's own ``SDK_LEVEL`` is
   checked as well as each name.
-- ``kiro_crew.apps.proxy_auth``, the gateway's signature on a proxied request
-  (App Kit ``api-reference.md``, "Proxy Authentication").
+- ``kiro_crew.apps.proxy_auth``, the gateway's signature on a proxied request and its
+  signed principal claim (App Kit ``api-reference.md``, "Proxy Authentication" and
+  "Signed principal claim").
 
 Every host name is imported HERE and nowhere else in ``backend/``
 (``tests/test_host_bridge.py`` pins that). A name the host does not provide is
@@ -69,7 +70,13 @@ HOST_NAMES: dict[str, tuple[str, ...]] = {
         "trusted_git_bin",
         "worktree_probe_failure_is_empty_scope",
     ),
-    PROXY_AUTH: ("raw_request_target", "verify_proxy_request"),
+    PROXY_AUTH: (
+        "PRINCIPAL_OWNER_SESSION",
+        "ProxyPrincipalReplayCache",
+        "raw_request_target",
+        "verify_proxy_principal_claim",
+        "verify_proxy_request",
+    ),
 }
 
 #: ``"module.name"`` for every host name that could not be imported, and the backend

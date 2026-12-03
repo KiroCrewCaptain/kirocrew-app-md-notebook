@@ -23,6 +23,17 @@ from backend._host import proxy_auth as _proxy_auth
 
 raw_request_target = _proxy_auth.raw_request_target
 verify_proxy_request = _proxy_auth.verify_proxy_request
+verify_proxy_principal_claim = _proxy_auth.verify_proxy_principal_claim
+
+#: The paths that answer without the owner's claim: the gateway's own liveness poll and
+#: its proxied twin, which the page uses to spot a stale backend. Neither reads or
+#: writes a note, a vault, the settings or the token.
+OWNER_EXEMPT_PATHS = frozenset({"/health", "/api/health"})
+
+#: Every accepted principal ``requestId``, held for the life of this process so a copied
+#: claim is refused the second time (App Kit api-reference, "Signed principal claim").
+#: Read at call time, so a test can hand each case a fresh one.
+_principal_replays = _proxy_auth.ProxyPrincipalReplayCache()
 
 #: The backend SDK's audit writer. Built per row: with no name it writes as the app the
 #: gateway named in ``KIROCREW_APP_NAME``, so a row reads ``app:md-notebook``.
@@ -128,6 +139,50 @@ async def proxy_auth_middleware(request: web.Request, handler: Callable) -> web.
             status=401,
         )
     return await handler(request)
+
+
+@web.middleware
+async def owner_principal_middleware(
+    request: web.Request, handler: Callable
+) -> web.StreamResponse:
+    """Serve the API only to the dashboard owner, as the gateway's signed claim names it.
+
+    The manifest sets ``backend.signedPrincipal``, so the gateway adds a signed
+    ``X-KiroCrew-Principal`` claim bound to this method, target and body. Notes keeps
+    one person's notebook and pushes with their token, and its only caller is the
+    owner's own page, so every route but the liveness probes needs a claim that
+    verifies and names ``owner-session``, reads included. Fails closed: a missing,
+    malformed, stale, replayed or mis-bound claim, and every other kind, is a 403.
+    Runs after ``proxy_auth_middleware``, so only a gateway-signed request gets here.
+    """
+    if request.path in OWNER_EXEMPT_PATHS:
+        return await handler(request)
+    # ``body_exists``, not ``can_read_body``: the signature check above has already
+    # drained the stream, and ``read()`` returns aiohttp's cached copy of it.
+    body = await request.read() if request.body_exists else b""
+    claim = verify_proxy_principal_claim(
+        request.headers.get("X-KiroCrew-Principal", ""),
+        method=request.method,
+        target=raw_request_target(request),
+        body=body,
+        replay_cache=_principal_replays,
+    )
+    if claim is not None and claim.kind == _proxy_auth.PRINCIPAL_OWNER_SESSION:
+        return await handler(request)
+
+    def _audit_denied() -> None:
+        try:
+            writer = audit_log()
+        except Exception:  # noqa: BLE001 - the denial stands whether or not it is logged
+            logger.warning("md-notebook: could not audit an owner-check denial", exc_info=True)
+            return
+        writer.record("owner_principal_required", "denied", resources=request.path)
+
+    await asyncio.to_thread(_audit_denied)
+    return web.json_response(
+        {"error": "only the owner of this Kiro Crew can use Notes", "code": "owner_required"},
+        status=403,
+    )
 
 
 def _error_status(exc: BaseException) -> int:
