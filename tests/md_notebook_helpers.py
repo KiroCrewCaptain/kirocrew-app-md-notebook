@@ -27,6 +27,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from git_maintenance_helpers import GIT_MAINTENANCE_OFF_CONFIG
 
 from kiro_crew import platform_compat
+from kiro_crew.apps.proxy_auth import PRINCIPAL_OWNER_SESSION, sign_proxy_principal_claim
 from kiro_crew.testing.wait import async_wait_until
 
 from backend._host import sdk
@@ -133,18 +134,60 @@ def _seed_repo(base: Path, template: Path) -> tuple[Path, Path]:
     return remote, seed
 
 
-class SignedClient:
-    """Wraps a TestClient, signing each request as the gateway would."""
+#: The owner id the suites' gateway names in an ``owner-session`` claim.
+OWNER_ID = "test-owner"
 
-    def __init__(self, client: TestClient) -> None:
+
+def principal_header(
+    method: str,
+    target: str,
+    body: bytes,
+    *,
+    kind: str = PRINCIPAL_OWNER_SESSION,
+    owner_id: str | None = None,
+    now: float | None = None,
+) -> str:
+    """The ``X-KiroCrew-Principal`` value the gateway sends for one request.
+
+    Signed with the host's own signer, so the suite pins the wire format the gateway
+    produces rather than a copy of it. Only ``owner-session`` carries an owner id.
+    """
+    if owner_id is None:
+        owner_id = OWNER_ID if kind == PRINCIPAL_OWNER_SESSION else ""
+    return sign_proxy_principal_claim(
+        kind=kind,
+        owner_id=owner_id,
+        method=method,
+        target=target,
+        body=body,
+        secret=SECRET,
+        now=now,
+    )
+
+
+class SignedClient:
+    """Wraps a TestClient, signing each request as the gateway would.
+
+    Every request carries the gateway's ``X-KiroCrew-Principal`` claim for the
+    dashboard owner (``owner-session``), the claim the owner's own page gets. Pass
+    *principal* to sign as another kind, or ``None`` to send no claim at all.
+    """
+
+    def __init__(self, client: TestClient, principal: str | None = PRINCIPAL_OWNER_SESSION) -> None:
         self._client = client
+        self._principal = principal
 
     def _headers(self, method: str, target: str, body: bytes) -> dict[str, str]:
         ts = str(int(time.time()))
         digest = hashlib.sha256(body).hexdigest()
         msg = f"{ts}:{method}:{target}:{digest}"
         sig = hmac.new(SECRET.encode(), msg.encode(), hashlib.sha256).hexdigest()
-        return {"X-KiroCrew-Proxy": f"{ts}:{sig}"}
+        headers = {"X-KiroCrew-Proxy": f"{ts}:{sig}"}
+        if self._principal is not None:
+            headers["X-KiroCrew-Principal"] = principal_header(
+                method, target, body, kind=self._principal
+            )
+        return headers
 
     async def request(
         self, method: str, path: str, payload: Optional[dict[str, Any]] = None
@@ -196,6 +239,13 @@ def _fresh_backend_state(server_mod, monkeypatch: pytest.MonkeyPatch) -> None:
     # server binds restrict_to_owner by value; hand each test the backend SDK's own, so a
     # stub one test leaves on it cannot reach the next.
     monkeypatch.setattr(server_mod, "restrict_to_owner", sdk.restrict_to_owner)
+    # One principal replay cache per backend process; a fresh one per test, so the
+    # suite's requests never fill the process-wide cache a real backend holds.
+    from backend import server_http
+
+    monkeypatch.setattr(
+        server_http, "_principal_replays", server_http._proxy_auth.ProxyPrincipalReplayCache()
+    )
 
 
 @pytest.fixture(name="fixtures")
@@ -224,15 +274,17 @@ def fixtures_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _seed_temp
 
 
 @asynccontextmanager
-async def signed_client(server_mod) -> AsyncIterator[SignedClient]:
-    """A signed test client for a backend module.
+async def signed_client(
+    server_mod, principal: str | None = PRINCIPAL_OWNER_SESSION
+) -> AsyncIterator[SignedClient]:
+    """A signed test client for a backend module, the owner's by default.
 
     An `async with` helper rather than an `@pytest_asyncio.fixture`, following
     the suite's convention for teardown that must await on the test's own loop.
     """
     app = server_mod.create_app()
     async with TestClient(TestServer(app)) as c:
-        yield SignedClient(c)
+        yield SignedClient(c, principal)
 
 
 async def _clone(client: SignedClient, remote: Path, **extra: Any) -> dict[str, Any]:

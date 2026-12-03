@@ -164,6 +164,9 @@ notes and sends nothing.
   vault came from, when you sync or when **Auto sync** runs. A folder with no
   GitHub copy sends nothing. Turning on **Sync to Kiro Crew knowledge** indexes the
   notes into Kiro Crew's own Knowledge library on this computer.
+- **Who can use it:** the person Kiro Crew signs in as its owner (on a Shared
+  Crew, its teammates too). Notes checks that on every request, so anyone else
+  sees "only the owner of this Kiro Crew can use Notes".
 - **Turn it off:** **Apps → Library**, open the **⋯** menu on Notes, choose
   **Disable**. Your notes, vaults and settings are kept, and **Auto sync** stops.
 - **Remove it:** the same menu, **Uninstall**. **Keep app data** is ticked by

@@ -66,6 +66,7 @@ from backend.server_http import (  # noqa: E402
     ApiError,
     error_middleware,
     json_body,
+    owner_principal_middleware,
     proxy_auth_middleware,
     require_vault,
     require_writable,
@@ -1497,12 +1498,13 @@ async def api_pick_folder(request: web.Request) -> web.Response:
 def create_app() -> web.Application:
     """Build the aiohttp Application with every route."""
     app = web.Application(
-        middlewares=[proxy_auth_middleware, error_middleware],
+        middlewares=[proxy_auth_middleware, owner_principal_middleware, error_middleware],
         client_max_size=MAX_BODY_BYTES,
     )
     # The bare /health is the gateway's own liveness poll and the one path the
     # HMAC middleware exempts; /api/health is the same probe reached through the
-    # proxy, which is how the UI detects a stale backend process.
+    # proxy, which is how the UI detects a stale backend process. Every other route
+    # needs the gateway's signed owner-session claim (owner_principal_middleware).
     app.router.add_get("/health", api_health)
     app.router.add_get("/api/health", api_health)
     app.router.add_get("/api/vaults", api_vaults)
