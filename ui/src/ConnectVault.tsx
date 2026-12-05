@@ -5,7 +5,7 @@ import { FolderOpen } from 'lucide-react'
 import { i18nT } from './host/i18n'
 import { capabilitiesVars } from './host/destinationVars'
 import { ACCENT, ACCENT_FG, FONT_BODY } from './constants'
-import { ApiError, knowledgeRegister, notesApi } from './api'
+import { ApiError, knowledgeRegister, knowledgeUnregister, notesApi } from './api'
 import { Switch } from './bits'
 import type { Vault } from './types'
 
@@ -79,17 +79,24 @@ export function ConnectVault({
     setError(null)
     try {
       const sub = subfolder.replace(/\/$/, '') || undefined
-      const { vault } = attaching
+      let { vault } = attaching
         ? await notesApi.attachVault({ path: folder.trim(), subfolder: sub, knowledge })
         : await notesApi.cloneVault({ url, pat: pat || undefined, branch, subfolder: sub, knowledge })
       // Register with the Knowledge library only once the vault exists on disk.
       // A failure here must not lose the vault, so it clears the flag and reports.
+      // The page keeps the vault handed to `onConnected`, so it takes the record
+      // the backend answered with (the source id, or the flag cleared).
       if (knowledge) {
+        let sourceId: string | null = null
         try {
-          const { sourceId } = await knowledgeRegister(vault)
-          await notesApi.setVaultKnowledge(vault.id, true, sourceId)
+          sourceId = (await knowledgeRegister(vault)).sourceId
+          vault = (await notesApi.setVaultKnowledge(vault.id, true, sourceId)).vault
         } catch (e) {
-          await notesApi.setVaultKnowledge(vault.id, false).catch(() => undefined)
+          // Registered with the host but not recorded here: undo the
+          // registration, as Settings does, so no source is left unreachable.
+          if (sourceId) await knowledgeUnregister(sourceId).catch(() => undefined)
+          const cleared = await notesApi.setVaultKnowledge(vault.id, false).catch(() => undefined)
+          if (cleared) vault = cleared.vault
           setError(
             i18nT('apps.mdNotebook.connect.knowledgeFailed', {
               message: e instanceof Error ? e.message : String(e),
