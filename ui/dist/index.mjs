@@ -15916,7 +15916,7 @@ function ConnectVault({ onConnected, onCancel, focusTitle }) {
 		setError(null);
 		try {
 			const sub = subfolder.replace(/\/$/, "") || void 0;
-			const { vault } = attaching ? await notesApi.attachVault({
+			let { vault } = attaching ? await notesApi.attachVault({
 				path: folder.trim(),
 				subfolder: sub,
 				knowledge
@@ -15927,12 +15927,17 @@ function ConnectVault({ onConnected, onCancel, focusTitle }) {
 				subfolder: sub,
 				knowledge
 			});
-			if (knowledge) try {
-				const { sourceId } = await knowledgeRegister(vault);
-				await notesApi.setVaultKnowledge(vault.id, true, sourceId);
-			} catch (e) {
-				await notesApi.setVaultKnowledge(vault.id, false).catch(() => void 0);
-				setError(i18nT("apps.mdNotebook.connect.knowledgeFailed", { message: e instanceof Error ? e.message : String(e) }));
+			if (knowledge) {
+				let sourceId = null;
+				try {
+					sourceId = (await knowledgeRegister(vault)).sourceId;
+					vault = (await notesApi.setVaultKnowledge(vault.id, true, sourceId)).vault;
+				} catch (e) {
+					if (sourceId) await knowledgeUnregister(sourceId).catch(() => void 0);
+					const cleared = await notesApi.setVaultKnowledge(vault.id, false).catch(() => void 0);
+					if (cleared) vault = cleared.vault;
+					setError(i18nT("apps.mdNotebook.connect.knowledgeFailed", { message: e instanceof Error ? e.message : String(e) }));
+				}
 			}
 			onConnected(vault);
 		} catch (e) {
