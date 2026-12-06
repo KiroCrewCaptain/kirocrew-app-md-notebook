@@ -79,6 +79,7 @@ from backend.server_paths import (  # noqa: E402
     _discard_staged_sync,
     _make_note_dirs_checked,
     _new_staged_note_path,
+    _note_stats_sync,
     _observed_note_state,
     _publish_note_once,
     _read_note_text_sync,
@@ -508,6 +509,33 @@ async def rebuild_cache(vault: dict[str, Any]) -> dict[str, Any]:
     }
     _caches[vault["id"]] = cache
     return cache
+
+
+async def _notes_snapshot(vault: dict[str, Any]) -> dict[str, tuple[int, int, int]]:
+    return await asyncio.to_thread(_note_stats_sync, await vault_path(vault))
+
+
+@contextlib.asynccontextmanager
+async def cache_kept_unless_notes_change(vault: dict[str, Any]) -> AsyncIterator[None]:
+    """Around a git run: drop the index and backlinks only if a note changed on disk.
+
+    Compares each note's mtime, size and inode before and after the run; the next
+    reader rebuilds a dropped cache, so a commit or a sync that moved no note
+    reads none. With no poll snapshot when the run starts, no poll has compared
+    the cache with disk, so an outside edit it missed would never be noticed: it
+    is dropped then too. That is read before the run, because a first poll during
+    the run sets the snapshot without dropping the cache. The snapshot after the
+    run raises where ``rebuild_cache`` did, so the run still goes first.
+    """
+    before: Optional[dict[str, tuple[int, int, int]]] = None
+    unpolled = watch_state(vault)["snapshot"] is None
+    if not unpolled:
+        with contextlib.suppress(ApiError):
+            before = await _notes_snapshot(vault)
+    yield
+    after = await _notes_snapshot(vault)
+    if unpolled or before != after:
+        _caches.pop(vault["id"], None)
 
 
 async def get_cache(vault: dict[str, Any]) -> dict[str, Any]:
@@ -1421,7 +1449,7 @@ async def api_commit(request: web.Request) -> web.Response:
     # `commit_only=True` returns before any merge, so what this serialises is the
     # index and working-tree writes the commit itself makes: no note may be staged
     # or written underneath them — see `vault_write_lock`.
-    async with vault_write_lock(vault["localPath"]):
+    async with vault_write_lock(vault["localPath"]), cache_kept_unless_notes_change(vault):
         result = await git_ops.sync(
             vault["localPath"],
             branch=vault.get("branch"),
@@ -1432,7 +1460,6 @@ async def api_commit(request: web.Request) -> web.Response:
             trusted_gitdir=vault.get("gitDir"),
             commit_only=True,
         )
-    await rebuild_cache(vault)
     return web.json_response({"result": result})
 
 

@@ -680,6 +680,24 @@ def _snapshot_sync(root: Path) -> dict[str, float]:
     return snap
 
 
+def _note_stats_sync(root: Path) -> dict[str, tuple[int, int, int]]:
+    """``_snapshot_sync`` keyed on (mtime in ns, size, inode), not the mtime alone.
+
+    A rewrite that keeps the mtime (``os.utime``, ``rsync -t``, a coarse-timestamp
+    filesystem) still changes the size or, written by replacement, the inode.
+    shortcut: a rewrite with the same size, mtime and inode passes, as it does in
+    the change poll; hash the notes if that ever matters.
+    """
+    stats: dict[str, tuple[int, int, int]] = {}
+    for rel in _list_note_files_sync(root):
+        try:
+            st = os.stat(root / rel)
+        except OSError:
+            continue
+        stats[rel] = (st.st_mtime_ns, st.st_size, st.st_ino)
+    return stats
+
+
 # ---------------------------------------------------------------------------
 # Note reads and the save guard
 # ---------------------------------------------------------------------------
