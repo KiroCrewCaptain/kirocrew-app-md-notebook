@@ -38,7 +38,7 @@ import {
   collapsedKey,
   pinnedKey,
 } from './constants'
-import { notesApi } from './api'
+import { knowledgeUnregister, notesApi } from './api'
 import { flattenVisibleNotes, orderNotes } from './NoteRow'
 import {
   FM_RE,
@@ -1300,6 +1300,13 @@ export function useMdNotebookPageState() {
         await flushSave()
         if (dirtyRef.current) return
       }
+      // An indexed vault leaves the Knowledge library with it: nothing else
+      // holds its source id once the registry entry is gone. A failure keeps
+      // the vault, so the removal can be retried. If the forget itself fails
+      // after this, the vault keeps a dead source id until the retry, which
+      // still works: an already-gone source is not an error.
+      const sourceId = vaults?.find(v => v.id === id)?.knowledgeSourceId
+      if (sourceId) await knowledgeUnregister(sourceId)
       await notesApi.forgetVault(id)
       if (id === vaultRef.current) {
         pathRef.current = null
@@ -1311,7 +1318,7 @@ export function useMdNotebookPageState() {
       }
       await loadVaults()
     },
-    [loadVaults, flushSave],
+    [loadVaults, flushSave, vaults],
   )
 
   // Deliberately does NOT catch, unlike its siblings above (removeNote etc.)

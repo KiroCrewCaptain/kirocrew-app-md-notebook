@@ -18483,6 +18483,8 @@ function useMdNotebookPageState() {
 			await flushSave();
 			if (dirtyRef.current) return;
 		}
+		const sourceId = vaults?.find((v) => v.id === id)?.knowledgeSourceId;
+		if (sourceId) await knowledgeUnregister(sourceId);
 		await notesApi.forgetVault(id);
 		if (id === vaultRef.current) {
 			pathRef.current = null;
@@ -18493,7 +18495,11 @@ function useMdNotebookPageState() {
 			restored.current = false;
 		}
 		await loadVaults();
-	}, [loadVaults, flushSave]);
+	}, [
+		loadVaults,
+		flushSave,
+		vaults
+	]);
 	const savePat = useCallback(async (value) => {
 		const r = await notesApi.setPat(value);
 		setAuth({
