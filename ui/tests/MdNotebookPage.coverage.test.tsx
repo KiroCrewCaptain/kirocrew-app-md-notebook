@@ -21,7 +21,13 @@ import { render, screen, waitFor, within, fireEvent, act } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
-import { COLUMN_MAX_WIDTH, COLUMN_PAD_X, HEADER_CONTROLS_GAP, SAVE_DEBOUNCE_MS } from '../src/constants'
+import {
+  CHANGES_POLL_MS,
+  COLUMN_MAX_WIDTH,
+  COLUMN_PAD_X,
+  HEADER_CONTROLS_GAP,
+  SAVE_DEBOUNCE_MS,
+} from '../src/constants'
 import type { Note, Vault } from '../src/types'
 
 // Every capability the page requires. Kept as a literal rather than imported so
@@ -1031,6 +1037,129 @@ describe('MdNotebookPage', () => {
     })
     // Same rev: a quiet tick must stay invisible rather than re-fetching.
     expect(mockApi.listNotes).toHaveBeenCalledTimes(1)
+  })
+
+  describe('external-change poll in a background tab', () => {
+    // Long enough for many poll ticks, so a single stray poll would show.
+    const HIDDEN_MS = 15 * CHANGES_POLL_MS
+    let visibility: 'visible' | 'hidden'
+    let visibilitySpy: { mockRestore: () => void }
+
+    function showTab(next: 'visible' | 'hidden') {
+      visibility = next
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+
+    beforeEach(() => {
+      visibility = 'visible'
+      visibilitySpy = vi
+        .spyOn(document, 'visibilityState', 'get')
+        .mockImplementation(() => visibility)
+    })
+
+    afterEach(() => {
+      visibilitySpy.mockRestore()
+    })
+
+    it('does not ask the backend for changes while the tab is hidden', async () => {
+      await renderOnFakeTimers()
+      mockApi.changes.mockClear()
+      showTab('hidden')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HIDDEN_MS)
+      })
+      expect(mockApi.changes).not.toHaveBeenCalled()
+    })
+
+    it('catches up at once when the tab is shown again, and shows what changed', async () => {
+      await renderOnFakeTimers()
+      mockApi.changes.mockClear()
+      showTab('hidden')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HIDDEN_MS)
+      })
+      mockApi.changes.mockResolvedValue({ rev: 1, changed: ['One.md'], watching: true })
+      const listingsBefore = mockApi.listNotes.mock.calls.length
+      await act(async () => {
+        showTab('visible')
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(mockApi.changes).toHaveBeenCalledTimes(1)
+      expect(mockApi.listNotes).toHaveBeenCalledTimes(listingsBefore + 1)
+    })
+
+    it('restarts the poll timer from the catch-up poll', async () => {
+      await renderOnFakeTimers()
+      mockApi.changes.mockClear()
+      showTab('hidden')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HIDDEN_MS)
+        showTab('visible')
+        await vi.advanceTimersByTimeAsync(CHANGES_POLL_MS - 1)
+      })
+      // Only the catch-up poll so far: no tick lands right behind it.
+      expect(mockApi.changes).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(mockApi.changes).toHaveBeenCalledTimes(2)
+    })
+
+    it('asks nothing when the page opens in a hidden tab, and once when shown', async () => {
+      visibility = 'hidden'
+      await renderOnFakeTimers()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HIDDEN_MS)
+      })
+      expect(mockApi.changes).not.toHaveBeenCalled()
+      await act(async () => {
+        showTab('visible')
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(mockApi.changes).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not start a second poll while one is still waiting', async () => {
+      let answer!: (r: { rev: number; changed: string[]; watching: boolean }) => void
+      mockApi.changes.mockImplementation(
+        () => new Promise(resolve => (answer = resolve)),
+      )
+      await renderOnFakeTimers()
+      mockApi.changes.mockClear()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3 * CHANGES_POLL_MS)
+      })
+      expect(mockApi.changes).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        answer({ rev: 0, changed: [], watching: true })
+        await vi.advanceTimersByTimeAsync(CHANGES_POLL_MS)
+      })
+      expect(mockApi.changes).toHaveBeenCalledTimes(2)
+    })
+
+    it('leaves the listing alone when nothing changed while the tab was hidden', async () => {
+      await renderOnFakeTimers()
+      mockApi.changes.mockClear()
+      const listingsBefore = mockApi.listNotes.mock.calls.length
+      showTab('hidden')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HIDDEN_MS)
+        showTab('visible')
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(mockApi.changes).toHaveBeenCalledTimes(1)
+      expect(mockApi.listNotes).toHaveBeenCalledTimes(listingsBefore)
+    })
+
+    it('keeps the poll cadence while the tab is visible', async () => {
+      const ticks = 5
+      await renderOnFakeTimers()
+      mockApi.changes.mockClear()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ticks * CHANGES_POLL_MS)
+      })
+      expect(mockApi.changes).toHaveBeenCalledTimes(ticks)
+    })
   })
 
   it('commits to local history on the autosave timer without pushing', async () => {
