@@ -1462,7 +1462,12 @@ export function useMdNotebookPageState() {
   // External-change poll: refresh the listing, and the open note if it moved.
   useEffect(() => {
     if (!activeVaultId) return
-    const id = window.setInterval(async () => {
+    let timer: number | undefined
+    let inFlight = false
+    const poll = async () => {
+      // A slow scan must not stack a second one behind it.
+      if (inFlight) return
+      inFlight = true
       try {
         const r = await notesApi.changes(vaultRef.current, revRef.current)
         if (r.rev === revRef.current) return
@@ -1473,9 +1478,35 @@ export function useMdNotebookPageState() {
         }
       } catch {
         /* transient: the next tick tries again */
+      } finally {
+        inFlight = false
       }
-    }, CHANGES_POLL_MS)
-    return () => window.clearInterval(id)
+    }
+    // Every poll walks and stats the whole vault on the backend, so the timer
+    // runs only while the tab is visible. Showing the tab again polls once at
+    // once, to catch up, and restarts the timer from there.
+    const start = () => {
+      timer = window.setInterval(() => void poll(), CHANGES_POLL_MS)
+    }
+    const stop = () => {
+      window.clearInterval(timer)
+      timer = undefined
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        stop()
+        return
+      }
+      if (timer !== undefined) return
+      void poll()
+      start()
+    }
+    if (document.visibilityState === 'visible') start()
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
   }, [activeVaultId, loadNotes, openNote])
 
   // Drop the previous vault's search hits the instant the vault changes, so a

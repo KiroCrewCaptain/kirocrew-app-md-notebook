@@ -18595,16 +18595,43 @@ function useMdNotebookPageState() {
 	]);
 	useEffect(() => {
 		if (!activeVaultId) return;
-		const id = window.setInterval(async () => {
+		let timer;
+		let inFlight = false;
+		const poll = async () => {
+			if (inFlight) return;
+			inFlight = true;
 			try {
 				const r = await notesApi.changes(vaultRef.current, revRef.current);
 				if (r.rev === revRef.current) return;
 				revRef.current = r.rev;
 				await loadNotes();
 				if (pathRef.current && r.changed.includes(pathRef.current) && !dirtyRef.current) await openNote(pathRef.current);
-			} catch {}
-		}, CHANGES_POLL_MS);
-		return () => window.clearInterval(id);
+			} catch {} finally {
+				inFlight = false;
+			}
+		};
+		const start = () => {
+			timer = window.setInterval(() => void poll(), CHANGES_POLL_MS);
+		};
+		const stop = () => {
+			window.clearInterval(timer);
+			timer = void 0;
+		};
+		const onVisibilityChange = () => {
+			if (document.visibilityState !== "visible") {
+				stop();
+				return;
+			}
+			if (timer !== void 0) return;
+			poll();
+			start();
+		};
+		if (document.visibilityState === "visible") start();
+		document.addEventListener("visibilitychange", onVisibilityChange);
+		return () => {
+			stop();
+			document.removeEventListener("visibilitychange", onVisibilityChange);
+		};
 	}, [
 		activeVaultId,
 		loadNotes,
