@@ -209,7 +209,9 @@ async def _sync_vault(vault: dict[str, Any]) -> None:
     # Shared with the note writers: the merge below rewrites the working tree,
     # and a note must not be created through a folder it is replacing — see
     # `server.vault_write_lock`.
-    async with server.vault_write_lock(vault["localPath"]):
+    async with server.vault_write_lock(vault["localPath"]), server.cache_kept_unless_notes_change(
+        vault
+    ):
         result = await git_ops.sync(
             vault["localPath"],
             branch=vault.get("branch"),
@@ -225,6 +227,5 @@ async def _sync_vault(vault: dict[str, Any]) -> None:
             # it.
             notes_only=True,
         )
-    await server.rebuild_cache(vault)
     if server.synced_cleanly(result):
         await server.record_last_sync(vault["id"])
