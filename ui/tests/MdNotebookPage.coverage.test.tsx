@@ -612,10 +612,79 @@ describe('MdNotebookPage', () => {
     expect(screen.queryByText('pending')).toBeNull()
   })
 
-  it('runs a sync from the keyboard shortcut', async () => {
+  describe('default sync shortcut by platform', () => {
+    function browser(platform: string, userAgent: string) {
+      Object.defineProperty(navigator, 'platform', { value: platform, configurable: true })
+      Object.defineProperty(navigator, 'userAgent', { value: userAgent, configurable: true })
+    }
+
+    afterEach(() => {
+      // Drops the own properties, back to the getters jsdom ships on the prototype.
+      delete (navigator as { platform?: string }).platform
+      delete (navigator as { userAgent?: string }).userAgent
+    })
+
+    /** Press a key chord on the window and report whether the page took it. */
+    function press(init: KeyboardEventInit): boolean {
+      const event = new KeyboardEvent('keydown', { key: 's', bubbles: true, cancelable: true, ...init })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+
+    const WINDOWS = ['Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0']
+    const LINUX = ['Linux x86_64', 'Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0']
+    const MAC = ['MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1']
+
+    it.each([
+      ['Windows', WINDOWS],
+      ['Linux', LINUX],
+    ])('syncs on Ctrl+S in a %s browser and keeps the browser from saving the page', async (_name, [p, ua]) => {
+      browser(p, ua)
+      await renderPage()
+      await screen.findByRole('button', { name: 'One' }, TREE_READY)
+      expect(press({ ctrlKey: true })).toBe(true)
+      await waitFor(() => expect(mockApi.sync).toHaveBeenCalledTimes(1))
+      await act(async () => {})
+      expect(mockApi.sync).toHaveBeenCalledTimes(1)
+      expect(mockApi.sync).toHaveBeenCalledWith('v1')
+    })
+
+    it('syncs on Cmd+S and ignores Ctrl+S in a Mac browser', async () => {
+      browser(MAC[0], MAC[1])
+      await renderPage()
+      await screen.findByRole('button', { name: 'One' }, TREE_READY)
+      expect(press({ ctrlKey: true })).toBe(false)
+      expect(mockApi.sync).not.toHaveBeenCalled()
+      expect(press({ metaKey: true })).toBe(true)
+      await waitFor(() => expect(mockApi.sync).toHaveBeenCalledTimes(1))
+    })
+
+    it('reads the user agent when the platform is empty', async () => {
+      browser('', MAC[1])
+      await renderPage()
+      await screen.findByRole('button', { name: 'One' }, TREE_READY)
+      expect(press({ metaKey: true })).toBe(true)
+      await waitFor(() => expect(mockApi.sync).toHaveBeenCalledTimes(1))
+    })
+
+    it('keeps a shortcut the person recorded, whatever the platform', async () => {
+      localStorage.setItem(
+        'mdnb-sync-shortcut',
+        JSON.stringify({ key: 'k', meta: false, ctrl: true, alt: false, shift: true }),
+      )
+      browser(WINDOWS[0], WINDOWS[1])
+      await renderPage()
+      await screen.findByRole('button', { name: 'One' }, TREE_READY)
+      expect(press({ ctrlKey: true })).toBe(false)
+      expect(press({ key: 'K', ctrlKey: true, shiftKey: true })).toBe(true)
+      await waitFor(() => expect(mockApi.sync).toHaveBeenCalledTimes(1))
+    })
+  })
+
+  it('runs a sync from the keyboard shortcut (Ctrl+S in the non-Mac test browser)', async () => {
     await renderPage()
     await screen.findByRole('button', { name: 'One' }, TREE_READY)
-    fireEvent.keyDown(window, { key: 's', metaKey: true })
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
     await waitFor(() => expect(mockApi.sync).toHaveBeenCalledWith('v1'))
   })
 
@@ -906,7 +975,7 @@ describe('MdNotebookPage', () => {
     })
     // Via the shortcut, not the button: clicking the button blurs the editor,
     // which commits the draft first, so the button can never reach the guard.
-    fireEvent.keyDown(window, { key: 's', metaKey: true })
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
     // A sync would flush the stale buffer and then reload the note, unmounting
     // the editor with the typed text still only in its local state.
     expect(mockApi.sync).not.toHaveBeenCalled()

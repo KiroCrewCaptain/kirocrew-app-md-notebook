@@ -103,13 +103,14 @@ export const SORTS: Record<string, { cmp: (a: Note, b: Note) => number }> = {
 }
 export const DEFAULT_SORT = 'name-asc'
 
-/** Manual-sync shortcut. Cmd+S by default (Ctrl+S on non-Mac keyboards). */
-export const DEFAULT_SYNC_SHORTCUT: Shortcut = {
-  key: 's',
-  meta: true,
-  ctrl: false,
-  alt: false,
-  shift: false,
+/**
+ * Manual-sync shortcut. Cmd+S on a Mac, Ctrl+S on every other keyboard (the
+ * Windows key is not Cmd: Win+S opens Windows Search and never reaches the page).
+ * Read when asked, not at import, so it follows the browser the page runs in.
+ */
+export function defaultSyncShortcut(): Shortcut {
+  const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+  return { key: 's', meta: isMac, ctrl: !isMac, alt: false, shift: false }
 }
 export const DEFAULT_AUTO_SYNC_MINS = 10
 export const MIN_AUTO_SYNC_MINS = 1

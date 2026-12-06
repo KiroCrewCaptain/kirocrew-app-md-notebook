@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { i18nT } from '../src/host/i18n'
 import { stubLocale } from './stubs/app-sdk'
-import { DEFAULT_SYNC_SHORTCUT } from '../src/constants'
+import { defaultSyncShortcut } from '../src/constants'
 import { SettingsBar, SettingsPage, type SettingsPageProps } from '../src/SettingsPage'
 import type { Vault } from '../src/types'
 
@@ -30,7 +30,7 @@ const CLONED: Vault = {
 
 const props = (over: Partial<SettingsPageProps> = {}): SettingsPageProps => ({
   vaults: [LOCAL, CLONED], activeVaultId: 'v1', hasPat: false, hasGhAuth: true, autoSync: false,
-  autoSyncMins: 15, autoCommit: true, syncPrefsError: null, shortcut: DEFAULT_SYNC_SHORTCUT,
+  autoSyncMins: 15, autoCommit: true, syncPrefsError: null, shortcut: defaultSyncShortcut(),
   onClose: vi.fn(), onSwitchVault: vi.fn(), onConnect: vi.fn(), onForget: vi.fn().mockResolvedValue(undefined),
   onSetPat: vi.fn().mockResolvedValue(undefined), onSetKnowledge: vi.fn().mockResolvedValue(undefined),
   onAutoSync: vi.fn(), onAutoSyncMins: vi.fn(), onAutoCommit: vi.fn(), onSetShortcut: vi.fn(),
@@ -184,6 +184,22 @@ describe('SettingsPage shortcut, close and SettingsBar', () => {
     fireEvent.click(buttons(i18nT('apps.mdNotebook.settings.shortcut'))[0])
     fireEvent.keyDown(window, { key: 'K', metaKey: true, shiftKey: true })
     expect(p.onSetShortcut).toHaveBeenCalledWith({ key: 'k', meta: true, ctrl: false, alt: false, shift: true })
+  })
+
+  it('resets a Cmd+S kept from before to Ctrl+S in a Windows browser, and hides Reset at the default', () => {
+    Object.defineProperty(navigator, 'platform', { value: 'Win32', configurable: true })
+    try {
+      const reset = i18nT('apps.mdNotebook.settings.reset')
+      const p = props({ shortcut: { key: 's', meta: true, ctrl: false, alt: false, shift: false } })
+      const { unmount } = render(<SettingsPage {...p} />)
+      fireEvent.click(buttons(reset)[0])
+      expect(p.onSetShortcut).toHaveBeenCalledWith({ key: 's', meta: false, ctrl: true, alt: false, shift: false })
+      unmount()
+      render(<SettingsPage {...props({ shortcut: { key: 's', meta: false, ctrl: true, alt: false, shift: false } })} />)
+      expect(screen.queryByRole('button', { name: reset })).toBeNull()
+    } finally {
+      delete (navigator as { platform?: string }).platform
+    }
   })
 
   it('reports whether the shortcut button is recording', () => {
