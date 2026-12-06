@@ -25,7 +25,7 @@ import {
   DEFAULT_AUTO_COMMIT,
   DEFAULT_AUTO_SYNC_MINS,
   DEFAULT_SORT,
-  DEFAULT_SYNC_SHORTCUT,
+  defaultSyncShortcut,
   HEADER_CONTROLS_GAP,
   LEGACY_LS,
   LS,
@@ -191,7 +191,7 @@ export function useMdNotebookPageState() {
     loadPref<boolean>(LS.autoCommit, DEFAULT_AUTO_COMMIT),
   )
   const [syncShortcut, setSyncShortcut] = useState<Shortcut>(() =>
-    loadPref<Shortcut>(LS.syncShortcut, DEFAULT_SYNC_SHORTCUT),
+    loadPref<Shortcut>(LS.syncShortcut, defaultSyncShortcut()),
   )
   // Lifts the reading-column cap on the note body. Per device, not per vault or
   // per note: it answers "how wide is this display", which is a property of the
@@ -1389,7 +1389,7 @@ export function useMdNotebookPageState() {
     }
   }, [editBlock, flushSave, loadNotes, openNote])
 
-  // Manual-sync shortcut, capture phase so Cmd+S never reaches the browser.
+  // Manual-sync shortcut, capture phase so Cmd+S / Ctrl+S never reaches the browser.
   const runSyncRef = useRef(runSync)
   useEffect(() => {
     runSyncRef.current = runSync

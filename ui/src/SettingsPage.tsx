@@ -19,7 +19,7 @@ import {
   AUTO_COMMIT_MINS,
   COLUMN_MAX_WIDTH,
   COLUMN_PAD_X,
-  DEFAULT_SYNC_SHORTCUT,
+  defaultSyncShortcut,
   DOC_H1_PX,
   DOC_HEADING_WEIGHTS,
   FONT_BODY,
@@ -883,12 +883,12 @@ export function SettingsPage({
                   ? i18nT('apps.mdNotebook.settings.recording')
                   : formatShortcut(shortcut)}
               </button>
-              {formatShortcut(shortcut) !== formatShortcut(DEFAULT_SYNC_SHORTCUT) && (
+              {formatShortcut(shortcut) !== formatShortcut(defaultSyncShortcut()) && (
                 <button
                   type="button"
                   onClick={() => {
                     setRecording(false)
-                    onSetShortcut(DEFAULT_SYNC_SHORTCUT)
+                    onSetShortcut(defaultSyncShortcut())
                   }}
                   style={pill(false)}
                 >
