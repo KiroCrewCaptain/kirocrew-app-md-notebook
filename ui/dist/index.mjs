@@ -11082,14 +11082,21 @@ var SORTS = {
 	"name-desc": { cmp: (a, b) => compareText(b.title, a.title) }
 };
 var DEFAULT_SORT = "name-asc";
-/** Manual-sync shortcut. Cmd+S by default (Ctrl+S on non-Mac keyboards). */
-var DEFAULT_SYNC_SHORTCUT = {
-	key: "s",
-	meta: true,
-	ctrl: false,
-	alt: false,
-	shift: false
-};
+/**
+* Manual-sync shortcut. Cmd+S on a Mac, Ctrl+S on every other keyboard (the
+* Windows key is not Cmd: Win+S opens Windows Search and never reaches the page).
+* Read when asked, not at import, so it follows the browser the page runs in.
+*/
+function defaultSyncShortcut() {
+	const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+	return {
+		key: "s",
+		meta: isMac,
+		ctrl: !isMac,
+		alt: false,
+		shift: false
+	};
+}
 var MAX_AUTO_SYNC_MINS = 1440;
 /**
 * Left-rail type ramp — the Sessions list's scale, not a second one.
@@ -17106,11 +17113,11 @@ function SettingsPage({ vaults, activeVaultId, hasPat, hasGhAuth, autoSync, auto
 									},
 									children: recording ? i18nT("apps.mdNotebook.settings.recording") : formatShortcut(shortcut)
 								}),
-								formatShortcut(shortcut) !== formatShortcut(DEFAULT_SYNC_SHORTCUT) && /* @__PURE__ */ jsx("button", {
+								formatShortcut(shortcut) !== formatShortcut(defaultSyncShortcut()) && /* @__PURE__ */ jsx("button", {
 									type: "button",
 									onClick: () => {
 										setRecording(false);
-										onSetShortcut(DEFAULT_SYNC_SHORTCUT);
+										onSetShortcut(defaultSyncShortcut());
 									},
 									style: pill(false),
 									children: i18nT("apps.mdNotebook.settings.reset")
@@ -17782,7 +17789,7 @@ function useMdNotebookPageState() {
 	const [autoSyncMins, setAutoSyncMins] = useState(10);
 	const [settingsWriteError, setSettingsWriteError] = useState(null);
 	const [autoCommit, setAutoCommit] = useState(() => loadPref(LS.autoCommit, true));
-	const [syncShortcut, setSyncShortcut] = useState(() => loadPref(LS.syncShortcut, DEFAULT_SYNC_SHORTCUT));
+	const [syncShortcut, setSyncShortcut] = useState(() => loadPref(LS.syncShortcut, defaultSyncShortcut()));
 	const [fullWidth, setFullWidth] = useState(() => loadPref(LS.fullWidth, false));
 	const recordingShortcutRef = useRef(false);
 	/**
