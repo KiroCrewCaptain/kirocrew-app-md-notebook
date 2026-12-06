@@ -232,14 +232,23 @@ def build_backlinks(notes: dict[str, str]) -> dict[str, list[dict[str, Any]]]:
     A note linking to itself is not a backlink, and unresolvable targets are
     skipped, so the map only ever contains links between real notes.
     """
-    refs = [NoteRef(path=p, title=note_title(p, c)) for p, c in notes.items()]
+    # Same rule as `resolve_target` (title first, then filename, first note wins),
+    # looked up in two maps built once instead of scanning every note per link.
+    by_title: dict[str, str] = {}
+    by_name: dict[str, str] = {}
+    for p, c in notes.items():
+        by_title.setdefault(note_title(p, c).lower(), p)
+        by_name.setdefault(note_basename(p).lower(), p)
     out: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for source_path, content in notes.items():
         _, body = parse_frontmatter(content)
         lines = mask_code(body).split("\n")
         for i, line in enumerate(lines):
             for m in WIKILINK_RE.finditer(line):
-                resolved = resolve_target(m.group(1), refs)
+                want = m.group(1).strip().lower()
+                resolved = by_title.get(want)
+                if resolved is None:
+                    resolved = by_name.get(want)
                 if not resolved or resolved == source_path:
                     continue
                 out[resolved].append(
