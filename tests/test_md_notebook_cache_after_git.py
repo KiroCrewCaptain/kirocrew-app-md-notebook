@@ -1,8 +1,9 @@
 """A git run that changes no note keeps the search index and backlinks.
 
 The periodic autosave (``POST /api/commit``, every 5 minutes while the page is
-open) and each auto-sync cycle used to rebuild the whole cache afterwards, which
-re-reads every note in the vault even when the run changed none of them.
+open), each auto-sync cycle and the manual Sync (``POST /api/sync``) used to
+rebuild the whole cache afterwards, which re-reads every note in the vault even
+when the run changed none of them.
 """
 
 from __future__ import annotations
@@ -239,3 +240,77 @@ async def test_autosave_commit_reads_no_note(
         status, body = await client.get("/api/search?q=note")
         assert status == 200, body
         assert len(body["results"]) == size
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [20, 200])
+async def test_manual_sync_that_changes_no_note_reads_no_note(
+    fixtures, monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    server_mod, remote, _seed = fixtures
+    async with signed_client(server_mod) as client:
+        vault = await _clone(client, remote)
+        root = Path(vault["localPath"])
+        assert (await client.get("/api/notes"))[0] == 200
+        _write_notes(root, size)
+        status, body = await client.get("/api/changes?since=0")
+        assert status == 200, body
+        assert len(body["changed"]) == size
+        status, body = await client.get("/api/search?q=note")
+        assert status == 200, body
+        assert len(body["results"]) == size
+
+        async def _sync(local_path: str, **kwargs: Any) -> dict[str, Any]:
+            return _clean_result()
+
+        monkeypatch.setattr(git_ops, "sync", _sync)
+        monkeypatch.setattr(server_mod, "resolve_auth", _no_auth)
+        reads = _count_note_reads(server_mod, monkeypatch)
+
+        status, body = await client.post("/api/sync")
+
+        assert status == 200, body
+        assert body["result"] == _clean_result()
+        assert body["lastSync"] is not None
+        assert reads["n"] == 0
+        status, body = await client.get("/api/search?q=note")
+        assert status == 200, body
+        assert len(body["results"]) == size
+        assert reads["n"] == 0
+
+
+@pytest.mark.asyncio
+async def test_manual_sync_that_changes_a_note_serves_the_new_text(
+    fixtures, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server_mod, remote, _seed = fixtures
+    async with signed_client(server_mod) as client:
+        vault = await _clone(client, remote)
+        root = Path(vault["localPath"])
+        assert (await client.get("/api/notes"))[0] == 200
+        _write_notes(root, 10)
+        assert (await client.get("/api/changes?since=0"))[0] == 200
+        assert len((await client.get("/api/search?q=note"))[1]["results"]) == 10
+
+        async def _sync(local_path: str, **kwargs: Any) -> dict[str, Any]:
+            (root / "d3" / "note 3.md").write_text("# Note 3\n\nzebracrossing\n", "utf-8")
+            (root / "pulled.md").write_text("[[note 3]]\n", "utf-8")
+            return _clean_result()
+
+        monkeypatch.setattr(git_ops, "sync", _sync)
+        monkeypatch.setattr(server_mod, "resolve_auth", _no_auth)
+        reads = _count_note_reads(server_mod, monkeypatch)
+
+        status, body = await client.post("/api/sync")
+
+        assert status == 200, body
+        # Read the cache without the change poll a search runs first, so only the
+        # sync itself can have dropped the old index.
+        cache = await server_mod.get_cache(vault)
+        assert reads["n"] > 0
+        assert [h["path"] for h in cache["index"].search("zebracrossing")] == ["d3/note 3.md"]
+        # _write_notes links note 2 to note 3, as in the auto-sync case above.
+        assert sorted(b["sourcePath"] for b in cache["backlinks"]["d3/note 3.md"]) == [
+            f"d{2 % 7}/note 2.md",
+            "pulled.md",
+        ]

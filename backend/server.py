@@ -1411,7 +1411,7 @@ async def api_sync(request: web.Request) -> web.Response:
     require_writable(vault)
     # The merge inside rewrites the working tree; no note may be created
     # through a folder it is replacing — see `vault_write_lock`.
-    async with vault_write_lock(vault["localPath"]):
+    async with vault_write_lock(vault["localPath"]), cache_kept_unless_notes_change(vault):
         result = await git_ops.sync(
             vault["localPath"],
             branch=vault.get("branch"),
@@ -1426,7 +1426,6 @@ async def api_sync(request: web.Request) -> web.Response:
             # Attached from a repo with no remote: commit locally, never push.
             local_only=bool(vault.get("localOnly")),
         )
-    await rebuild_cache(vault)
     # Stamped here as well as in the background loop, so the backend is the single
     # writer of `lastSync` for both trigger paths. Returned alongside the result
     # so the UI shows the new time without a second round-trip. Null on a
