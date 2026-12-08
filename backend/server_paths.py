@@ -14,6 +14,7 @@ its facade.
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import hashlib
 import json
@@ -778,7 +779,13 @@ def _decode_note_bytes(data: bytes) -> str:
     # "utf-8-sig" drops a leading BOM (Notepad, VS Code "UTF-8 with BOM",
     # PowerShell 5.1), which would otherwise sit ahead of the frontmatter fence
     # and hide the note's title and tags. The content hash still covers raw bytes.
-    return data.decode("utf-8-sig", "replace").replace("\r\n", "\n").replace("\r", "\n")
+    # A UTF-16 BOM (PowerShell 5.1 ">") selects UTF-16; FF FE 00 00 is a UTF-32 LE BOM.
+    utf16 = data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+    if utf16 and not data.startswith(codecs.BOM_UTF32_LE):
+        text = data.decode("utf-16", "replace")
+    else:
+        text = data.decode("utf-8-sig", "replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 async def _assert_note_is_fresh(
