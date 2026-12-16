@@ -93,7 +93,7 @@ switched off:
    Security → Third-party apps**.
 4. The app installs switched off. Choose **Enable** on its page.
 
-What you need: Kiro Crew 0.13.0 or later on a Mac, Linux or Windows computer,
+What you need: Kiro Crew 0.15.0 or later on a Mac, Linux or Windows computer,
 with **git** installed. To clone or sync a private GitHub repository you need a
 GitHub access token, or the GitHub command-line tool signed in on that computer.
 A folder with no GitHub copy needs no account at all.

@@ -36,9 +36,9 @@ here.
 - `app.json` `name` (`md-notebook`), `version` (the built-in's `1.0.0`, raised
   to `1.0.1` for the first release Kiro Crew pins, to `1.0.2` for the two
   fixes above, to `1.0.3` for the backend's move onto the public backend
-  SDK, to `1.0.4` for the bundle's `process.env.NODE_ENV` define and to `1.0.5`
-  for the owner check on the gateway's signed principal claim, and only
-  ever raised), `permissions`
+  SDK, to `1.0.4` for the bundle's `process.env.NODE_ENV` define, to `1.0.5`
+  for the owner check on the gateway's signed principal claim and to `1.0.6`
+  for the `minKiroCrewVersion` its App Kit level needs, and only ever raised), `permissions`
   (`/apps/md-notebook/api`, `/api/knowledge`), `credentialMasks` (`state/`),
   `platform`, `defaultEnabled` (`false`), every display field, `useCases` and
   `configuration`. `tests/test_manifest_contract.py` compares them with the
@@ -76,7 +76,7 @@ here.
 | `ui.pages` `[{"route": "/md-notebook", "icon": "NotebookPen"}]`, page compiled into the dashboard | `ui.entry: "dist/index.mjs"` (a committed ESM bundle built from `ui/src/`), `ui.pages` `[{"route": "/apps/md-notebook", "label": "Notes"}]`, no `icon` | An installed app ships its page as a bundle AppHost loads. The legacy `/md-notebook` route and glyph of an ADOPTED record come from Kiro Crew's adoption pin, never from this manifest. |
 | App Store copy keys in the dashboard catalogs (`apps.mdNotebook.manifest.*`) | `l10n` block in `app.json`, one entry per shipped non-English locale | The listing copy travels with the app. It is the `apps.mdNotebook.manifest` subtree of `ui/i18n/<locale>.json`, kept equal by a test. |
 | `features: []` | absent | Empty; the field means nothing for an installed app. |
-| No `minKiroCrewVersion` | `"minKiroCrewVersion": "0.13.0"` | The first Kiro Crew whose `credentialMasks` accepts a directory entry (`state/`, #36346). An older host would refuse the manifest. |
+| No `minKiroCrewVersion` | `"minKiroCrewVersion": "0.15.0"` (since 1.0.6; `0.13.0` before) | The first stable Kiro Crew release with App Kit level 21, which `backend/_host.py` needs (`HOST_SDK_LEVEL`); 0.14.x ships level 20, and there the backend refuses to start. `0.13.0` was the first whose `credentialMasks` accepts a directory entry (`state/`, #36346). |
 
 ## Host bridge: public Kiro Crew modules
 
